@@ -93,6 +93,12 @@ network nor credentials.
   are not.
 - In an approximate result most of `Result.Mails` is missing. Call `Engine.Check` before you
   show or trash mails behind a row.
+- `check` in `plan.go` walks the whole statement, and `ast.Walk` goes on to the next node after
+  a problem. Keep the first error, or a later check overwrites it.
+- `ast.Walk` also visits the name of a function and an alias as an `*ast.Ident`. `date('now')`
+  looks like the column `date` if you do not skip the name. See `checkGroups`.
+- A name in double quotes is a column, an alias or text. Only `quotedText` decides that.
+- In the TUI, marks stay when the user goes back, so D can cover mails of several lists.
 - Set `Exact` in tests that compare a search with reading everything.
 - Changing `scope` in `auth.go` makes the user sign in again.
 - `Client.Trash` sets `stale`, so that the next query brings the cached labels up to date.
@@ -111,12 +117,14 @@ Checked on a real Gmail account:
 - `sender LIKE` for a whole word: same count with and without `--strict`.
 - `sender IN (SELECT ...)` with 10 senders.
 - `domain =`: same count as grouping by `domain`.
-- Queries in the TUI.
+- Queries in the TUI, and opening a sender to list its mails.
+- A count by `address` of over 7,000 mails, all from the cache.
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
 - `DELETE` moving a mail. The user has the steps; so far it ran once and matched nothing.
+- D and A in the TUI. A sender with about 130 mails was suggested as the first real delete.
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
 - Label changes and an expired change log. Only tested against a stand-in server.
 
