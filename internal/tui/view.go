@@ -250,7 +250,7 @@ func (m *model) help() string {
 	case m.editing:
 		return " F5 run | Tab to table | Ctrl+C quit"
 	case len(m.views) > 1:
-		return " F5 run | Enter read | Space mark | D trash | Esc back | Tab to SQL | Q quit"
+		return " F5 run | Enter read | Space mark | A mark all | D trash | Esc back | Tab to SQL | Q quit"
 	}
 	return " F5 run | Enter open | Space mark | D trash | ←→ columns | Tab to SQL | Q quit"
 }

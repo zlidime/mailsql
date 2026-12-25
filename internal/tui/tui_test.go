@@ -313,3 +313,33 @@ func TestApproximate(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkAll(t *testing.T) {
+	a := open(t)
+	a.query(bySender)
+	a.press("a")
+	if len(a.marked) != 0 {
+		t.Fatal("marked every mail of every sender")
+	}
+	a.press("end", "enter") // 2 mails from Elena
+	a.shows("A mark all")
+	a.press("a")
+	a.shows("2 mails marked.")
+	a.press("a")
+	a.shows("0 mails marked.")
+	a.press("space", "a") // the rest too
+	a.shows("2 mails marked.")
+	a.press("d")
+	a.shows("Move 2 mails to Trash?")
+	if a.box.Trashed != nil {
+		t.Fatal("trashed before asking")
+	}
+	a.press("y")
+	a.shows("Moved 2 mails to Trash.")
+	for _, x := range a.box.Messages {
+		gone := strings.Contains(x.From, "elena@") && slices.Contains(x.Labels, "UNREAD")
+		if slices.Contains(x.Labels, "TRASH") != gone {
+			t.Errorf("%s: %v", x.From, x.Labels)
+		}
+	}
+}

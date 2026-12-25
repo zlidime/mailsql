@@ -210,6 +210,7 @@ in the SQL editor.
   address. The demo mails are too old for that, so `--demo` starts with all mail.
 - Drill-down makes no Gmail call: the engine adds a hidden column with the message IDs
   behind each row. Not possible for joins, `DISTINCT` and `UNION`.
+- A marks all mails in a list of mails. Not in a list of groups, where that is too much.
 - D trashes the marked mails, or the row under the cursor if none are marked. It asks
   first and has the same limits as `DELETE`.
 - Only one task uses the mailbox at a time. Esc cancels it, except while trashing.

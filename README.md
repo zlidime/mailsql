@@ -18,7 +18,8 @@ Without `--demo` it uses your Gmail.
 
 `DELETE` moves mail to Trash, where Gmail keeps it for 30 days. It never deletes for good.
 It first shows how many mails match and the newest five, and moves them only if you type `y`.
-In the full-screen interface, mark mails or groups with Space and press D.
+In the full-screen interface, mark mails or groups with Space and press D. In a list of
+mails, A marks all of them.
 
 - It refuses to move more than 500 mails at once. Change that with `--max-delete`.
 - It needs a `WHERE`, and it refuses if `--max-scan` cut the search short.

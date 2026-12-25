@@ -239,16 +239,17 @@ func (m *model) tableKey(k string) tea.Cmd {
 			m.fail(errUnknown)
 			return nil
 		}
-		on := !m.allMarked(ids)
-		for _, id := range ids {
-			if on {
-				m.marked[id] = true
-			} else {
-				delete(m.marked, id)
-			}
-		}
+		m.mark(ids)
 		v.cursor++
-		m.say(text.Plural(len(m.marked), "mail") + " marked.")
+	case "a", "A":
+		switch {
+		case v.behind == nil:
+			m.fail(errUnknown)
+		case v.grouped: // too easy to mark far more than meant
+			m.fail(errors.New("A marks all mails in a list of mails; press Enter to open one"))
+		default:
+			m.mark(slices.Concat(v.behind...))
+		}
 	case "d", "D":
 		return m.askTrash()
 	}
@@ -276,6 +277,19 @@ func (v *view) selected() []string {
 		return nil
 	}
 	return v.behind[v.cursor]
+}
+
+// mark marks these mails, or takes the marks off if all of them have one.
+func (m *model) mark(ids []string) {
+	on := !m.allMarked(ids)
+	for _, id := range ids {
+		if on {
+			m.marked[id] = true
+		} else {
+			delete(m.marked, id)
+		}
+	}
+	m.say(text.Plural(len(m.marked), "mail") + " marked.")
 }
 
 func (m *model) allMarked(ids []string) bool {
