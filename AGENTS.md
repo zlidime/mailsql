@@ -123,6 +123,7 @@ Checked on a real Gmail account:
 - `recipient LIKE`: 208 mails with and without `--strict`. Every mail in that period matched.
 - `body LIKE` for a whole word: 36 mails with and without `--strict`. Gmail returned one more,
   which SQLite dropped.
+- `has_attachment`: 6 mails. The user looked in Gmail and says they have attachments.
 - `sender IN (SELECT ...)` with 10 senders.
 - `domain =`: same count as grouping by `domain`.
 - Queries in the TUI, and opening a sender to list its mails.
@@ -132,8 +133,7 @@ Checked on a real Gmail account:
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
-- `has_attachment` searches.
-- A `DELETE` statement that matches something. It uses the same call as the TUI. So far one
+- A `DELETE` statement that matches something. It uses the same call as the TUI. So far two
   ran, and matched nothing.
 - More than 500 mails in one go (`--max-delete`).
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
@@ -145,7 +145,7 @@ Ask the user before starting.
 
 1. The user tries a `DELETE` statement on a few real mails. Ask how it went.
 2. Compare a count by `address` with and without `--exact`.
-3. Try the searches listed above as not checked.
+3. Try the rest of what is listed above as not checked.
 
 ## Handing over
 
