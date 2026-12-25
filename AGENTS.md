@@ -27,7 +27,7 @@ go build ./cmd/mailsql
 go vet ./...
 gofmt -l .                                    # must print nothing
 go test ./...
-go test -race ./internal/gmail ./internal/tui # these two use goroutines
+go test -race ./internal/gmail ./internal/tui ./cmd/mailsql # these use goroutines
 go run ./cmd/mailsql --demo                   # TUI on a made-up mailbox
 go run ./cmd/mailsql --demo "EXPLAIN SELECT * FROM mail WHERE unread"
 ```
@@ -78,11 +78,21 @@ network nor credentials.
   that needed no call at all. `TestCostIsUpperBound` guards this.
 - In `sqlc-dev/meyer`, `ast.Star` covers both `*` and `tbl.*`, and `parser.ParseString`
   rejects `DELETE ... ORDER BY ... LIMIT ...` by default (`UpdateDeleteLimit` is false).
+- A `DELETE` can go wrong by missing mails too: if a subquery misses some, `NOT IN` or
+  `HAVING` can pick mails it should not. `NewPlan` therefore refuses text conditions in the
+  subqueries of a `DELETE` without `--strict`. `TestDeleteWithTextInSubquery` checks it.
+- `guard` compares the whole request path and body. A new kind of write, such as undoing a
+  delete, is refused until `trashRequest` allows it. Ask the user before you do that.
+- Changing `scope` in `auth.go` makes the user sign in again.
+- `Client.Trash` sets `stale`, so that the next query brings the cached labels up to date.
+- The demo mails are from 2022 to 2025. A query for recent mail finds nothing there, so the
+  TUI starts with `DemoSQL` for `--demo` and `StartSQL` for Gmail.
+- Without an answer on standard input, the CLI takes the question before a `DELETE` as No.
 
 ## State on 2026-12-25
 
 All build steps of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
-`go test -race ./internal/gmail ./internal/tui` pass.
+`go test -race` pass. Everything is in local commits; there is no remote.
 
 Checked on a real Gmail account:
 - Sign-in with an app in "Testing" status.
@@ -94,7 +104,7 @@ Checked on a real Gmail account:
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
-- `DELETE`, and the new sign-in for it.
+- `DELETE`, and the new sign-in for it. The user has the steps; no result is known yet.
 - Queries in the TUI (it opens).
 - Label changes and an expired change log. Only tested against a stand-in server.
 
@@ -102,8 +112,9 @@ Not checked on a real account yet:
 
 Ask the user before starting.
 
-1. Try `DELETE` on two or three real mails that the user picks, from the CLI and then with D
-   in the TUI. Check in Gmail that exactly those are in Trash.
+1. The user tries `DELETE` on two or three real mails that they pick, from the CLI and then
+   with D in the TUI, and checks in Gmail that exactly those are in Trash. Ask how it went.
+   No big deletes before that.
 2. Try the searches listed above as not checked.
 
 ## Handing over
