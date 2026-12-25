@@ -115,7 +115,7 @@ Also:
 - Freeze the message IDs at preview. Trash exactly those, never a re-run of the query.
 - Refuse if a scan was cut short by a limit, because counts and `HAVING` would be wrong.
 - Cap messages per statement (default 500, configurable).
-- Refuse if a subquery has a text condition that Gmail could miss mails for, unless
+- Refuse if a subquery, at any depth, sends Gmail a text or sender condition, unless
   `--strict`: with `NOT IN` or `HAVING` too few mails there can mean too many deleted.
 - `batchModify` (up to 1,000 IDs) adds the `TRASH` label. Google's docs say `TRASH` can be
   applied by hand (checked in December 2026).

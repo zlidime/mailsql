@@ -114,18 +114,33 @@ func (e *Engine) NewPlan(sql string) (*Plan, error) {
 	if p.Delete && !p.Explain {
 		// A mail that the DELETE itself misses is only left alone. One that a
 		// subquery misses can make NOT IN or HAVING pick mails it should not.
-		for _, s := range p.Scans[1:] {
-			bad := s.textTerm
-			if len(s.Words) > 0 {
-				bad = s.Words[0]
-			}
-			if bad != "" {
-				return nil, fmt.Errorf("refusing DELETE: Gmail can miss mails for %s in a subquery, "+
-					"and then the wrong mails could be deleted; use --strict", bad)
-			}
+		if bad := p.sentText(p.Scans[1:]); bad != "" {
+			return nil, fmt.Errorf("refusing DELETE: Gmail can miss mails for %s in a subquery, "+
+				"and then the wrong mails could be deleted; use --strict", bad)
 		}
 	}
 	return p, nil
+}
+
+// sentText returns a text condition that these scans of p, or the subqueries
+// that run first, send to Gmail, or "".
+func (p *Plan) sentText(scans []Scan) string {
+	for _, s := range scans {
+		switch {
+		case len(s.Words) > 0:
+			return s.Words[0]
+		case s.textTerm != "":
+			return s.textTerm
+		case len(s.Later) > 0: // becomes a search for the senders found
+			return strings.Join(strings.Fields(s.Later[0]), " ")
+		}
+	}
+	for _, in := range p.inner {
+		if bad := in.plan.sentText(in.plan.Scans); bad != "" {
+			return bad
+		}
+	}
+	return ""
 }
 
 // scans translates every reference to mail. Without answers it also collects

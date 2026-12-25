@@ -22,8 +22,9 @@ In the full-screen interface, mark mails or groups with Space and press D.
 
 - It refuses to move more than 500 mails at once. Change that with `--max-delete`.
 - It needs a `WHERE`, and it refuses if `--max-scan` cut the search short.
-- If a subquery searches for text with `LIKE`, it needs `--strict`. Gmail could miss a mail
-  there, and the wrong mails would then be picked.
+- If a subquery searches for text or a sender, with `LIKE`, `=` or `IN`, it needs `--strict`.
+  Gmail could miss a mail there, and the wrong mails would then be picked. `--strict` reads
+  more mail, so it is slower.
 - To get mails back, open Trash in Gmail, select them and move them to the inbox.
 
 ## Columns

@@ -534,13 +534,20 @@ func TestDeleteWithTextInSubquery(t *testing.T) {
 		`body = 'see invoice'`,
 		`domain = 'x.com'`,
 		`address IN ('ana@x.com', 'bo@x.com')`,
+		`address IN (SELECT address FROM mail WHERE unread)`,
+		`thread_id IN (SELECT thread_id FROM mail WHERE domain IN (SELECT domain FROM mail WHERE unread))`,
 	} {
-		where := ` FROM mail WHERE sender NOT IN (SELECT sender FROM mail WHERE ` + sub + `)`
-		if _, err := e.NewPlan("DELETE" + where); err == nil || !strings.Contains(err.Error(), "--strict") {
-			t.Errorf("%s: got %v", sub, err)
+		for _, in := range []string{"NOT IN", "IN"} { // only IN runs its subquery first
+			where := ` FROM mail WHERE sender ` + in + ` (SELECT sender FROM mail WHERE ` + sub + ` GROUP BY 1 HAVING count(*) < 5)`
+			if _, err := e.NewPlan("DELETE" + where); err == nil || !strings.Contains(err.Error(), "--strict") {
+				t.Errorf("%s %s: got %v", in, sub, err)
+			}
+			plan(t, e, "SELECT id"+where)
+			plan(t, e, "EXPLAIN DELETE"+where)
+			strict := newEngine(small())
+			strict.Strict = true
+			plan(t, strict, "DELETE"+where)
 		}
-		plan(t, e, "SELECT id"+where)
-		plan(t, e, "EXPLAIN DELETE"+where)
 	}
 	plan(t, e, `DELETE FROM mail WHERE body LIKE '%invoice%'`)
 	plan(t, e, `DELETE FROM mail WHERE body LIKE '%x%' AND sender IN (SELECT sender FROM mail WHERE unread)`)

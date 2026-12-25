@@ -81,8 +81,9 @@ network nor credentials.
   rejects `DELETE ... ORDER BY ... LIMIT ...` by default (`UpdateDeleteLimit` is false).
 - A `DELETE` can go wrong by missing mails too: if a subquery misses some, `NOT IN` or
   `HAVING` can pick mails it should not. `NewPlan` therefore refuses text conditions
-  (`LIKE`, `=`, `IN (...)`) actually sent to Gmail from the subqueries of a `DELETE` without
-  `--strict`, using `Scan.Words` and `Scan.textTerm` (`(*search).firstText`).
+  (`LIKE`, `=`, `IN (...)`, `IN (SELECT ...)`) actually sent to Gmail from the subqueries of a
+  `DELETE` without `--strict`. `Plan.sentText` looks for them, also in the plans of subqueries
+  that run first: those nested in them do not show up in the outer plan's `Later`.
   `TestDeleteWithTextInSubquery` checks it.
 - `guard` compares the whole request path and body. A new kind of write, such as undoing a
   delete, is refused until `trashRequest` allows it. Ask the user before you do that.
