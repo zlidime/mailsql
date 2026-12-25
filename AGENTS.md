@@ -99,7 +99,7 @@ All build steps of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
 `go test -race` pass. Everything is in local commits; there is no remote.
 
 Checked on a real Gmail account:
-- Sign-in with an app in "Testing" status.
+- Sign-in with an app in "Testing" status, also the new one for `gmail.modify`.
 - `EXPLAIN`, `unread`, `date >=`, grouping.
 - `sender LIKE` for a whole word: same count with and without `--strict`.
 - `sender IN (SELECT ...)` with 10 senders.
@@ -108,7 +108,7 @@ Checked on a real Gmail account:
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
-- `DELETE`, and the new sign-in for it. The user has the steps; no result is known yet.
+- `DELETE` moving a mail. The user has the steps; so far it ran once and matched nothing.
 - Queries in the TUI (it opens).
 - Label changes and an expired change log. Only tested against a stand-in server.
 
