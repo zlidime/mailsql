@@ -54,7 +54,8 @@ func (t *translator) where(e ast.Expr, neg bool) *search {
 			return or(x, y)
 		}
 	case *ast.InExpr:
-		if neg || e.Not || t.strict || e.Select == nil || t.column(e.X) != "sender" || !t.runFirst(e.Select) {
+		col := t.column(e.X)
+		if neg || e.Not || t.strict || e.Select == nil || !slices.Contains(fromColumns, col) || !t.runFirst(e.Select) {
 			break
 		}
 		values, done := t.answers[e.Select]
@@ -62,7 +63,7 @@ func (t *translator) where(e ast.Expr, neg bool) *search {
 			t.later = append(t.later, t.text(e))
 			return nil
 		}
-		if s := senders(values); s != nil {
+		if s := senders(col, values); s != nil {
 			return s
 		}
 	}
@@ -188,11 +189,15 @@ func (t *translator) equals(col string, e ast.Expr) *search {
 	return contains(col, s)
 }
 
+// fromColumns are the columns that Gmail searches with from:.
+var fromColumns = []string{"sender", "address", "domain"}
+
 // maxSenders keeps a search built from a subquery to a reasonable length.
 const maxSenders = 100
 
-// senders searches for mail from any of the senders a subquery found.
-func senders(values []any) *search {
+// senders searches for mail whose col, one of fromColumns, is any of the values
+// a subquery found.
+func senders(col string, values []any) *search {
 	seen := map[string]bool{}
 	alts := []*search{nothing}
 	for _, v := range values {
@@ -200,7 +205,7 @@ func senders(values []any) *search {
 			continue // equal to no sender
 		}
 		s, ok := v.(string)
-		if !ok || !strings.Contains(s, "@") {
+		if !ok || col != "domain" && !strings.Contains(s, "@") {
 			return nil
 		}
 		from := fromSender(s)
@@ -221,8 +226,8 @@ func senders(values []any) *search {
 // fromSender searches for one value of the sender column. The address alone is
 // the most reliable thing to search for.
 func fromSender(s string) *search {
-	if i, j := strings.LastIndex(s, "<"), strings.LastIndex(s, ">"); i >= 0 && i < j {
-		s = s[i+1 : j]
+	if address, _ := addressOf(s); address != "" {
+		s = address
 	}
 	return contains("sender", s)
 }
@@ -288,7 +293,7 @@ func contains(col, text string) *search {
 		return nil
 	}
 	switch col {
-	case "sender":
+	case "sender", "address", "domain":
 		return term("from:" + q)
 	case "subject":
 		return term("subject:" + q)

@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // Mailbox is what the engine needs from Gmail. The live client and the fake
@@ -54,6 +56,21 @@ func ReadTime(gets, bodyGets int) time.Duration {
 	units := gets*GetUnits + bodyGets*GetBodyUnits
 	// A minute's worth can be used at once, then the next minute has to come.
 	return time.Duration(max(0, units-1)/UnitsPerMinute) * time.Minute
+}
+
+// addressOf returns the bare address in a sender, "Name <address>", and the part
+// after its @, both in lower case. They are empty if there is no address.
+func addressOf(sender string) (address, domain string) {
+	parts := strings.FieldsFunc(sender, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(`<>()",;`, r)
+	})
+	for _, p := range slices.Backward(parts) { // a name can contain an @ too
+		if i := strings.LastIndexByte(p, '@'); i >= 0 && i < len(p)-1 {
+			p = strings.ToLower(p)
+			return p, p[strings.LastIndexByte(p, '@')+1:]
+		}
+	}
+	return "", ""
 }
 
 func (m Message) unread() bool { return slices.Contains(m.Labels, "UNREAD") }

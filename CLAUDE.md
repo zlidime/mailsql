@@ -51,8 +51,9 @@ Checked in December 2026. All of these are in use.
 If a query references `mail` more than once, run one scan per reference and load the
 deduplicated union. Step 5 reapplies each `WHERE`, so this stays correct.
 
-Exception: `sender IN (SELECT ...)` runs the subquery first, then searches only for the
-senders it found (`{from:a from:b}`). Without this, the outer scan reads the whole mailbox.
+Exception: `sender IN (SELECT ...)`, and the same with `address` or `domain`, runs the
+subquery first, then searches only for the senders it found (`{from:a from:b}`). Without
+this, the outer scan reads the whole mailbox.
 - The subquery's result is frozen in a table that replaces it in step 5. Running it again
   on other rows could give other senders (`LIMIT`, for example).
 - Only if the subquery can run on its own: no outer columns or outer `WITH` tables.
@@ -65,8 +66,12 @@ senders it found (`{from:a from:b}`). Without this, the outer scan reads the who
 
 ## Table `mail`
 
-`id, thread_id, sender, recipient, subject, date, labels, size, unread, has_attachment, body`
+`id, thread_id, sender, address, domain, recipient, subject, date, labels, size, unread,
+has_attachment, body`
 
+- `sender` is `Name <address>`. `address` is the bare address and `domain` the part after
+  its `@`, both in lower case and compared without regard to case. They are worked out from
+  `sender`, so the cache does not hold them. Empty if there is no address.
 - Fetch `body` only when the query uses it. `SELECT *` does.
 - Otherwise use `format=metadata`. It does not reveal attachments, so get
   `has_attachment` from a second list call with `has:attachment`.
@@ -81,6 +86,7 @@ do not send it to Gmail.
 | SQL | Gmail |
 |---|---|
 | `sender LIKE '%x%'` | `from:x` |
+| `address = 'x'`, `domain = 'x'` | `from:x`, also for `LIKE` and `IN` |
 | `recipient LIKE '%x%'` | `{to:x cc:x bcc:x}` (split on commas, since the column joins To, Cc and Bcc) |
 | `subject LIKE '%x%'` | `subject:x` |
 | `body LIKE '%x%'` | `x` (also matches other fields) |
@@ -183,7 +189,8 @@ The main feature is drill-down: group by sender, press Enter to see that sender'
 mails, mark some, press D to trash them. Letter shortcuts must not fire while typing
 in the SQL editor.
 
-- `mailsql --demo` without SQL opens it.
+- `mailsql` without SQL opens it, with a query for the last 30 days of unread mail by
+  address. The demo mails are too old for that, so `--demo` starts with all mail.
 - Drill-down makes no Gmail call: the engine adds a hidden column with the message IDs
   behind each row. Not possible for joins, `DISTINCT` and `UNION`.
 - D trashes the marked mails, or the row under the cursor if none are marked. It asks

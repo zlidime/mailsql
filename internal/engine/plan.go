@@ -18,7 +18,7 @@ type Scan struct {
 	Nothing bool     // cannot match, so it is not run
 	Words   []string // LIKE conditions sent to Gmail, which can miss matches
 	Local   []string // conditions not sent, only checked by SQLite
-	Later   []string // sender IN (SELECT ...): narrows Search once that has run
+	Later   []string // sender, address or domain IN (SELECT ...): narrows Search once that has run
 
 	inner bool // belongs to a subquery that runs first
 }

@@ -65,6 +65,15 @@ func TestTranslate(t *testing.T) {
 		{`sender = 'Ana <ana@x.com>'`, `from:"ana@x.com"`},
 		{`sender IN ('a@x.com', 'b@x.com')`, `{from:"a@x.com" from:"b@x.com"}`},
 		{`sender NOT IN ('a@x.com')`, ``},
+		{`address = 'Ana@x.com'`, `from:"Ana@x.com"`},
+		{`address LIKE '%@x.com'`, `from:"@x.com"`},
+		{`address <> 'a@x.com'`, ``},
+		{`address = ''`, ``},
+		{`domain = 'x.com'`, `from:"x.com"`},
+		{`domain IN ('x.com', 'y.com')`, `{from:"x.com" from:"y.com"}`},
+		{`domain LIKE '%linkedin%'`, `from:linkedin`},
+		{`NOT domain = 'x.com'`, ``},
+		{`domain = ''`, ``},
 		// quoting
 		{`body LIKE '%two words%'`, `"two words"`},
 		{`body LIKE '%x" OR in:trash "%'`, `"x OR in:trash"`},
@@ -220,7 +229,8 @@ func TestNothingMissed(t *testing.T) {
 		wheres = append(wheres, fmt.Sprintf("date BETWEEN '%s' AND '2024-03-31 02:30:00'", d))
 	}
 	conds := []string{"unread", "NOT has_attachment", "unread = 0", "size > 10000", "date < '2024-01-01'",
-		"sender = 'Daily Deals <deals@shop.example>'", "recipient LIKE '%demo@example.com%'"}
+		"sender = 'Daily Deals <deals@shop.example>'", "address = 'NEWS@techweekly.example'",
+		"domain IN ('Shop.example', 'x.com')", "recipient LIKE '%demo@example.com%'"}
 	for _, a := range conds {
 		for _, b := range conds {
 			wheres = append(wheres, a+" AND "+b, a+" OR "+b, "NOT ("+a+" AND "+b+")", "NOT ("+a+" OR "+b+")")
@@ -250,6 +260,11 @@ func TestInnerFirst(t *testing.T) {
 		{`has_attachment OR sender IN (SELECT sender FROM mail GROUP BY 1 HAVING count(*) > 200)`, "-"},
 		{`sender IN (SELECT sender FROM mail GROUP BY 1 ORDER BY count(*) LIMIT 2)`,
 			`{from:"elena@skola.example" from:"billing@host.example"}`},
+		{`address IN (SELECT address FROM mail GROUP BY 1 HAVING count(*) > 200)`, deals},
+		{`address IN (SELECT upper(address) FROM mail GROUP BY 1 HAVING count(*) > 200)`, deals},
+		{`domain IN (SELECT domain FROM mail GROUP BY 1 HAVING count(*) > 200)`, `from:"shop.example"`},
+		{`domain NOT IN (SELECT domain FROM mail WHERE unread)`, "-"},
+		{`address IN (SELECT domain FROM mail WHERE unread)`, ""},
 		// nested, and two in one WHERE
 		{`sender IN (SELECT sender FROM mail WHERE sender IN (SELECT sender FROM mail GROUP BY 1 HAVING count(*) > 200))`, deals},
 		{`sender IN (SELECT sender FROM mail WHERE unread) AND sender IN (SELECT max(sender) FROM mail)`, "-"},
@@ -388,7 +403,7 @@ func TestFetchesOnlyWhatIsNeeded(t *testing.T) {
 
 func TestRow(t *testing.T) {
 	r := query(t, newEngine(small()), `SELECT * FROM mail WHERE unread`)
-	want := []any{"1", "", "Ana <ana@x.com>", "", "invoice", "2024-05-01 14:00:00", "UNREAD",
+	want := []any{"1", "", "Ana <ana@x.com>", "ana@x.com", "x.com", "", "invoice", "2024-05-01 14:00:00", "UNREAD",
 		int64(0), int64(1), int64(1), "see invoice"}
 	if len(r.Rows) != 1 || !reflect.DeepEqual(r.Rows[0], want) {
 		t.Errorf("got %v", r.Rows)
@@ -617,5 +632,39 @@ func TestCostIsUpperBound(t *testing.T) {
 		if cost, _ := e.Cost(context.Background(), plan(t, e, c.sql)); cost.Gets != 0 {
 			t.Errorf("%s: with everything cached, cost %+v", c.sql, cost)
 		}
+	}
+}
+
+func TestAddressAndDomain(t *testing.T) {
+	m := &fake.Mailbox{}
+	want := map[string][2]string{
+		"Ana <Ana@X.com>":                   {"ana@x.com", "x.com"},
+		"b@x.com":                           {"b@x.com", "x.com"},
+		"me@home via List <list@y.com>":     {"list@y.com", "y.com"},
+		"Ana <a@x.com>, Bo <bo@mail.z.com>": {"bo@mail.z.com", "mail.z.com"},
+		"Ana<c@x.com>":                      {"c@x.com", "x.com"},
+		"no address":                        {"", ""},
+		"broken@":                           {"", ""},
+		"":                                  {"", ""},
+	}
+	for from := range want {
+		m.Messages = append(m.Messages, fake.Message{ID: from, From: from})
+	}
+	e := newEngine(m)
+	for _, row := range query(t, e, `SELECT sender, address, domain FROM mail`).Rows {
+		if w := want[row[0].(string)]; row[1] != w[0] || row[2] != w[1] {
+			t.Errorf("%q: got %q, %q", row[0], row[1], row[2])
+		}
+	}
+	// One address under two names is one group, whatever its case.
+	m.Messages = append(m.Messages, fake.Message{ID: "x", From: "Other Name <ANA@x.com>"})
+	r := query(t, e, `SELECT count(*) FROM mail WHERE address = 'ANA@X.COM' GROUP BY address`)
+	if len(r.Rows) != 1 || fmt.Sprint(r.Rows[0][0]) != "2" {
+		t.Errorf("got %v", r.Rows)
+	}
+	// A mail without an address must not be lost when its empty value is searched for.
+	r = query(t, e, `SELECT id FROM mail WHERE domain IN (SELECT domain FROM mail)`)
+	if len(r.Rows) != len(m.Messages) {
+		t.Errorf("%d rows, want %d", len(r.Rows), len(m.Messages))
 	}
 }

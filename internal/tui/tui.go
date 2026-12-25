@@ -16,11 +16,18 @@ import (
 	"mailsql/internal/text"
 )
 
-const startSQL = "SELECT sender, count(*) FROM mail\nGROUP BY sender ORDER BY 2 DESC"
+// Queries to start with. Reading a whole Gmail mailbox can take hours, so the
+// one for live mail is small. The demo mails are too old for it.
+const (
+	StartSQL = "SELECT address, count(*) FROM mail\n" +
+		"WHERE unread AND date >= date('now', 'localtime', '-30 days')\n" +
+		"GROUP BY address ORDER BY 2 DESC"
+	DemoSQL = "SELECT address, count(*) FROM mail\nGROUP BY address ORDER BY 2 DESC"
+)
 
-// Run shows the interface until the user quits.
-func Run(ctx context.Context, e *engine.Engine) error {
-	_, err := tea.NewProgram(newModel(ctx, e), tea.WithContext(ctx)).Run()
+// Run shows the interface, with sql in the editor, until the user quits.
+func Run(ctx context.Context, e *engine.Engine, sql string) error {
+	_, err := tea.NewProgram(newModel(ctx, e, sql), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrInterrupted) || errors.Is(err, context.Canceled) {
 		return nil
 	}
@@ -90,7 +97,7 @@ type (
 	readMsg    reader
 )
 
-func newModel(ctx context.Context, e *engine.Engine) *model {
+func newModel(ctx context.Context, e *engine.Engine, sql string) *model {
 	ta := textarea.New()
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
@@ -98,7 +105,7 @@ func newModel(ctx context.Context, e *engine.Engine) *model {
 	ta.SetVirtualCursor(false)
 	plain := textarea.StyleState{Selection: lipgloss.NewStyle().Reverse(true)}
 	ta.SetStyles(textarea.Styles{Focused: plain, Blurred: plain})
-	ta.SetValue(startSQL)
+	ta.SetValue(sql)
 	ta.Focus()
 	return &model{ctx: ctx, engine: e, editor: ta, editing: true, marked: map[string]bool{},
 		status: "Write SQL and press F5 to run it."}

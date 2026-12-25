@@ -5,11 +5,20 @@ Query and clean up Gmail with SQL, from the command line or a full-screen interf
 ```sh
 go build ./cmd/mailsql
 ./mailsql --demo                      # full-screen, with a made-up mailbox
-./mailsql --demo "SELECT sender, count(*) FROM mail GROUP BY sender ORDER BY 2 DESC"
+./mailsql --demo "SELECT address, count(*) FROM mail GROUP BY address ORDER BY 2 DESC"
 ```
 
 Without `--demo` it uses your Gmail. For now it can only read: `DELETE` works with
 `--demo` only.
+
+## Columns
+
+`id, thread_id, sender, address, domain, recipient, subject, date, labels, size, unread,
+has_attachment, body`
+
+`sender` includes the name: `Ana <ana@mail.example>`. `address` is `ana@mail.example` and
+`domain` is `mail.example`, so group by those to count a sender that uses several names, or
+a company that uses several addresses. A subdomain is a domain of its own.
 
 ## Set up Gmail
 
@@ -40,8 +49,8 @@ Gmail limits how much one user can read: about 300 mails a minute, or 100 a minu
 query uses `body` (`SELECT *` does). The first minute's worth comes at once. So:
 
 - Put `EXPLAIN` in front of a query to see what it costs. That itself is quick.
-- Narrow the query with `sender`, `subject`, `date`, `unread` or `has_attachment`. Those
-  go into the Gmail search.
+- Narrow the query with `sender`, `address`, `domain`, `subject`, `date`, `unread` or
+  `has_attachment`. Those go into the Gmail search.
 - A query stops at 10,000 mails per search. Change that with `--max-scan`.
 
 ## Cache

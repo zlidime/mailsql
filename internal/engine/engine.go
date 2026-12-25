@@ -80,11 +80,13 @@ type Preview struct {
 	Fetched int
 }
 
-var columns = []string{"id", "thread_id", "sender", "recipient", "subject", "date",
+var columns = []string{"id", "thread_id", "sender", "address", "domain", "recipient", "subject", "date",
 	"labels", "size", "unread", "has_attachment", "body"}
 
+// Case does not matter in address and domain, as in Gmail's search.
 const createTable = `CREATE TABLE mail (
 	id TEXT NOT NULL PRIMARY KEY, thread_id TEXT NOT NULL, sender TEXT NOT NULL,
+	address TEXT NOT NULL COLLATE NOCASE, domain TEXT NOT NULL COLLATE NOCASE,
 	recipient TEXT NOT NULL, subject TEXT NOT NULL, date TEXT NOT NULL,
 	labels TEXT NOT NULL, size INTEGER NOT NULL, unread INTEGER NOT NULL,
 	has_attachment INTEGER NOT NULL, body TEXT NOT NULL)`
@@ -354,7 +356,8 @@ func (s *session) run(ctx context.Context, p *Plan, behind bool) (*Result, error
 	var mails [][]any
 	for _, id := range l.ids {
 		if m, ok := s.msgs[id]; ok {
-			mails = append(mails, []any{m.ID, m.ThreadID, m.Sender, m.Recipient, m.Subject,
+			address, domain := addressOf(m.Sender)
+			mails = append(mails, []any{m.ID, m.ThreadID, m.Sender, address, domain, m.Recipient, m.Subject,
 				m.Date.In(s.loc()).Format(dateFormat), strings.Join(m.Labels, ","), m.Size,
 				m.unread(), l.attached[m.ID], m.Body})
 		}

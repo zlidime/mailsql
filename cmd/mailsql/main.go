@@ -25,7 +25,7 @@ const usage = `Usage: mailsql [flags] ["SQL"]
 Without SQL it opens the full-screen interface. The first run signs in to Gmail;
 README.md says how to set that up. --demo needs no setup.
 
-  mailsql "SELECT sender, count(*) FROM mail WHERE unread GROUP BY sender"
+  mailsql "SELECT address, count(*) FROM mail WHERE unread GROUP BY address"
   mailsql "EXPLAIN SELECT * FROM mail WHERE unread"
   mailsql --demo "DELETE FROM mail WHERE sender LIKE '%deals%'"
 
@@ -87,7 +87,10 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		}
 	}
 	if fs.NArg() == 0 {
-		return tui.Run(ctx, e)
+		if *demo {
+			return tui.Run(ctx, e, tui.DemoSQL)
+		}
+		return tui.Run(ctx, e, tui.StartSQL)
 	}
 	p, err := e.NewPlan(fs.Arg(0))
 	if err != nil {

@@ -24,7 +24,7 @@ type app struct {
 func open(t *testing.T) *app {
 	box := fake.Demo()
 	e := &engine.Engine{Mailbox: box, MaxDelete: 500, MaxScan: 10000, Location: time.UTC}
-	a := &app{T: t, model: newModel(context.Background(), e), box: box}
+	a := &app{T: t, model: newModel(context.Background(), e, DemoSQL), box: box}
 	a.send(tea.WindowSizeMsg{Width: 100, Height: 30})
 	return a
 }
@@ -270,5 +270,21 @@ func TestSizes(t *testing.T) {
 		a.send(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
 		a.query(`SELECT * FROM mail`)
 		a.press("end", "right", "right", "enter", "esc", "d", "n", "tab")
+	}
+}
+
+func TestStartQueries(t *testing.T) {
+	a := open(t)
+	a.press("f5")
+	a.shows("deals@shop.example", "260")
+	a.box.Messages = append(a.box.Messages, fake.Message{ID: "new", From: "New <new@x.example>",
+		Date: time.Now().Add(-time.Hour), Labels: []string{"UNREAD"}})
+	a.query(StartSQL)
+	a.shows("new@x.example")
+	if s := a.box.Searches[len(a.box.Searches)-1]; !strings.HasPrefix(s, "is:unread after:") {
+		t.Errorf("searched %q", s)
+	}
+	if strings.Contains(a.screen(), "deals@") {
+		t.Error("shows old mail")
 	}
 }

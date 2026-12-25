@@ -59,7 +59,8 @@ network nor credentials.
 - The mail table's columns are listed in both `columns` and `createTable` in `engine.go`,
   and the rows are built in `session.run`. Change all three together.
 - `date` is text in local time. SQLite's `date('now')` is UTC.
-- `sender` is `Name <address>`, so one address can appear under several names.
+- `sender` is `Name <address>`, so one address can appear under several names. `address` and
+  `domain` are worked out from it by `addressOf` when rows are loaded, not stored.
 - `recipient` holds To, Cc and Bcc, searched as `{to:x cc:x bcc:x}`.
 - Labels are IDs in the cache and names in results. They are sorted, so that
   `GROUP BY labels` works.
@@ -91,18 +92,15 @@ Checked on a real Gmail account:
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
+- `address` and `domain` in a search, above all that `from:` finds every mail of a domain.
 - Queries in the TUI (it opens).
 - Label changes and an expired change log. Only tested against a stand-in server.
 
 ## Next
 
-The user has not chosen the order yet. Ask before starting.
+Ask the user before starting.
 
-1. Proposed: columns `address` (the bare email address) and `domain` (after the `@`), worked
-   out from `sender`, so that the cache file does not change. Decide how they translate to a
-   Gmail search. `address = 'x'` can become `from:x`. Also start the TUI with the last 30
-   days of unread mail, not the whole mailbox.
-2. Build step 5, `DELETE` on live mail:
+1. Build step 5, `DELETE` on live mail:
    - Check in the current docs that `batchModify` may add `TRASH`. If not, use
      `messages.trash`.
    - Change the scope in `auth.go` to `gmail.modify`. The saved token then no longer
