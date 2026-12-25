@@ -130,6 +130,8 @@ Checked on a real Gmail account:
 - A count by `address` of over 7,000 mails, all from the cache.
 - Moving mail to Trash with D in the TUI. The user reports that it worked, twice; the number of
   mails is not known.
+- The inbox count and size in the corner of the TUI. The user reports that it works; the numbers
+  are not known.
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
@@ -137,7 +139,6 @@ Not checked on a real account yet:
   ran, and matched nothing.
 - More than 500 mails in one go (`--max-delete`).
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
-- The inbox count and size in the corner of the TUI.
 - Label changes and an expired change log. Only tested against a stand-in server.
 
 ## Next
