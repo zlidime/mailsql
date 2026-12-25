@@ -34,7 +34,7 @@ const (
 	trashBatch = 1000 // the most batchModify takes
 )
 
-// Client implements engine.Mailbox. Only List is for use by
+// Client implements engine.Mailbox. Only List and Inbox are for use by
 // several goroutines.
 type Client struct {
 	svc   *api.Service
@@ -148,6 +148,17 @@ func (c *Client) Cached(ctx context.Context, ids []string) ([]string, error) {
 		return nil, err
 	}
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return have[id] == nil }), nil
+}
+
+// Inbox lists the inbox rather than asking for its count, because the sizes are
+// looked up by ID. That way they are right even if cached labels are old.
+func (c *Client) Inbox(ctx context.Context) (engine.Inbox, error) {
+	ids, _, err := c.list(ctx, 0, func(call *api.UsersMessagesListCall) { call.LabelIds("INBOX") })
+	in := engine.Inbox{Mails: len(ids)}
+	if err == nil && c.cache != nil {
+		in.Sized, in.Bytes, err = c.cache.size(ctx, ids)
+	}
+	return in, err
 }
 
 func (c *Client) Fetch(ctx context.Context, ids []string, body bool) ([]engine.Message, error) {

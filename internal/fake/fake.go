@@ -31,11 +31,11 @@ type Message struct {
 type Mailbox struct {
 	Messages []Message
 
-	mu       sync.Mutex
-	Searches []string // every List
-	Fetched  []string // every ID fetched
-	Bodies   bool     // whether any Fetch asked for bodies
-	Trashed  []string // every ID trashed
+	mu       sync.Mutex // List and Inbox may run at the same time as others
+	Searches []string   // every List
+	Fetched  []string   // every ID fetched
+	Bodies   bool       // whether any Fetch asked for bodies
+	Trashed  []string   // every ID trashed
 }
 
 func (b *Mailbox) List(ctx context.Context, search string, limit int) ([]string, bool, error) {
@@ -107,6 +107,8 @@ func (b *Mailbox) Trash(ctx context.Context, ids []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.Trashed = append(b.Trashed, ids...)
 	for i := range b.Messages {
 		if m := &b.Messages[i]; slices.Contains(ids, m.ID) {
@@ -114,6 +116,21 @@ func (b *Mailbox) Trash(ctx context.Context, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// Inbox knows every size.
+func (b *Mailbox) Inbox(ctx context.Context) (engine.Inbox, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var in engine.Inbox
+	for _, m := range b.Messages {
+		if slices.Contains(m.Labels, "INBOX") && !slices.Contains(m.Labels, "TRASH") {
+			in.Mails++
+			in.Sized++
+			in.Bytes += m.Size
+		}
+	}
+	return in, ctx.Err()
 }
 
 type matcher func(*Message) bool

@@ -12,6 +12,7 @@ import (
 
 	"mailsql/internal/engine"
 	"mailsql/internal/fake"
+	"mailsql/internal/text"
 )
 
 type app struct {
@@ -322,7 +323,7 @@ func TestMarkAll(t *testing.T) {
 		t.Fatal("marked every mail of every sender")
 	}
 	a.press("end", "enter") // 2 mails from Elena
-	a.shows("A mark all")
+	a.shows("A all")
 	a.press("a")
 	a.shows("2 mails marked.")
 	a.press("a")
@@ -352,4 +353,54 @@ func TestMistakes(t *testing.T) {
 	a.shows("0 rows.", "% only works with LIKE: address LIKE '%deals%'")
 	a.query(`SELECT address FROM mail WHERE address = '%deals%' AND subject LIKE '%off%'`)
 	a.shows("% only works with LIKE", "LIKE can miss mails")
+}
+
+func TestInbox(t *testing.T) {
+	a := open(t)
+	a.send(tea.WindowSizeMsg{Width: 117, Height: 30})
+	corner := func(line int) string { // 1 is the last line
+		l := strings.Split(a.screen(), "\n")
+		return strings.TrimRight(l[len(l)-line], " ")
+	}
+	if strings.Contains(a.screen(), "Inbox") {
+		t.Error("shows the inbox before it is known")
+	}
+	a.send(a.Init()())
+	in, _ := a.box.Inbox(t.Context())
+	want := text.Inbox(in)
+	if in.Mails == 0 || !strings.HasSuffix(corner(1), " "+want) {
+		t.Fatalf("got %q, want %q at the end", corner(1), want)
+	}
+
+	// Moving mail to Trash updates it.
+	a.query(bySender)
+	a.press("end", "d", "y")
+	in.Mails -= 2
+	if now, _ := a.box.Inbox(t.Context()); now.Mails != in.Mails || !strings.HasSuffix(corner(1), text.Inbox(now)) {
+		t.Errorf("got %q after moving 2 mails to Trash, want %d", corner(1), in.Mails)
+	}
+
+	// An answer from before that comes too late.
+	before := corner(1)
+	a.send(inboxMsg{engine.Inbox{Mails: 99999}, nil, a.inboxAsk - 1})
+	a.send(inboxMsg{engine.Inbox{}, context.Canceled, a.inboxAsk})
+	if corner(1) != before {
+		t.Errorf("got %q, want %q", corner(1), before)
+	}
+
+	a.press("enter")
+	if !strings.HasSuffix(corner(1), a.inbox) {
+		t.Errorf("got %q in a list of mails", corner(1))
+	}
+	// Without room next to the key help it goes one line up.
+	a.send(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if strings.Contains(corner(1), "Inbox") || !strings.HasSuffix(corner(2), a.inbox) || !strings.HasSuffix(corner(1), "Q quit") {
+		t.Errorf("got %q and %q", corner(2), corner(1))
+	}
+	for w := minWidth; w < 160; w++ {
+		a.send(tea.WindowSizeMsg{Width: w, Height: 30})
+	}
+	if !strings.HasSuffix(corner(1), a.inbox) {
+		t.Errorf("got %q in a wide window", corner(1))
+	}
 }

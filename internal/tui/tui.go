@@ -58,6 +58,9 @@ type model struct {
 	warning string
 	status  string
 	failed  bool // status is an error
+
+	inbox    string // how full the inbox is, or "" if not known yet
+	inboxAsk int    // the last time it was asked for; older answers are dropped
 }
 
 // view is a table: a query result, or the mails behind one of its rows.
@@ -101,7 +104,12 @@ type (
 		open    string // title of the list to open, if there is no preview
 		ids     []string
 	}
-	readMsg reader
+	readMsg  reader
+	inboxMsg struct {
+		engine.Inbox
+		err error
+		ask int
+	}
 )
 
 func newModel(ctx context.Context, e *engine.Engine, sql string) *model {
@@ -118,7 +126,18 @@ func newModel(ctx context.Context, e *engine.Engine, sql string) *model {
 		status: "Write SQL and press F5 to run it."}
 }
 
-func (m *model) Init() tea.Cmd { return nil }
+func (m *model) Init() tea.Cmd { return m.countInbox() }
+
+// countInbox asks how full the inbox is. It does not count as the one task that
+// uses the mailbox, so nobody has to wait for it.
+func (m *model) countInbox() tea.Cmd {
+	m.inboxAsk++
+	ctx, box, ask := m.ctx, m.engine.Mailbox, m.inboxAsk
+	return func() tea.Msg {
+		in, err := box.Inbox(ctx)
+		return inboxMsg{in, err, ask}
+	}
+}
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -129,10 +148,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case event:
 		m.handle(msg.msg)
-		if _, last := msg.msg.(doneMsg); last {
+		if done, last := msg.msg.(doneMsg); last {
+			switch done.msg.(type) {
+			case resultMsg, checkedMsg, trashedMsg: // more sizes are known, or mails gone
+				return m, m.countInbox()
+			}
 			return m, nil
 		}
 		return m, wait(msg.next)
+	case inboxMsg:
+		// An error is not worth a message: the next query shows it, if it lasts.
+		if msg.err == nil && msg.ask == m.inboxAsk {
+			m.inbox = text.Inbox(msg.Inbox)
+		}
+		return m, nil
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	}

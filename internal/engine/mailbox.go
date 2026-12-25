@@ -24,6 +24,16 @@ type Mailbox interface {
 	Cached(ctx context.Context, ids []string) ([]string, error)
 	// Trash moves exactly these messages to Trash.
 	Trash(ctx context.Context, ids []string) error
+	// Inbox counts the mails in the inbox, and adds up the sizes it knows
+	// without reading any. Like List, it can be called while others run.
+	Inbox(ctx context.Context) (Inbox, error)
+}
+
+// Inbox says how full the inbox is. Gmail does not tell its size.
+type Inbox struct {
+	Mails int
+	Sized int   // how many of them have a known size
+	Bytes int64 // of those
 }
 
 // Message is one mail as fetched. It does not say whether there are

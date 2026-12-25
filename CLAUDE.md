@@ -220,6 +220,10 @@ in the SQL editor.
 - D trashes the marked mails, or the row under the cursor if none are marked. It asks
   first and has the same limits as `DELETE`.
 - Only one task uses the mailbox at a time. Esc cancels it, except while trashing.
+- The bottom right corner shows the number of mails in the inbox and their size
+  (`Mailbox.Inbox`). It is counted next to the running task, at the start and after each result
+  or trashing. Gmail has no call for the size: list the inbox (5 units per 500 mails) and add up
+  the cached sizes. Never read mails for it. `~` marks an estimate from the known sizes.
 
 ## Build order
 

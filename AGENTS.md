@@ -89,8 +89,8 @@ network nor credentials.
   `TestDeleteWithTextInSubquery` checks it.
 - `guard` compares the whole request path and body. A new kind of write, such as undoing a
   delete, is refused until `trashRequest` allows it. Ask the user before you do that.
-- `Mailbox.List` is called from several goroutines at once (`listSenders`). The other methods
-  are not.
+- `Mailbox.List` is called from several goroutines at once (`listSenders`), and `Mailbox.Inbox`
+  while another method runs. `Inbox` must not touch `labels`, `history` or `stale` of `Client`.
 - In an approximate result most of `Result.Mails` is missing. Call `Engine.Check` before you
   show or trash mails behind a row. `simple()` rejects `WITH` CTEs because `Check` runs only
   `SELECT id, address FROM ...`, and `sortBySender` skips addresses where
@@ -137,6 +137,7 @@ Not checked on a real account yet:
   ran, and matched nothing.
 - More than 500 mails in one go (`--max-delete`).
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
+- The inbox count and size in the corner of the TUI.
 - Label changes and an expired change log. Only tested against a stand-in server.
 
 ## Next

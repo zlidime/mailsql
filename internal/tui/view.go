@@ -53,7 +53,7 @@ func (m *model) View() tea.View {
 		out = append(out, m.box(m.tableTitle(), m.tableLines(), m.tableHeight()+1, !m.editing)...)
 		out = append(out, m.box("Preview", m.previewLines(), m.previewHeight(), false)...)
 	}
-	out = append(out, m.fit(m.statusLine(), m.width), m.fit(faint.Render(m.help()), m.width))
+	out = append(out, m.bottomLines()...)
 	v.Content = strings.Join(out, "\n")
 	if m.editing && !covered && m.busy == "" {
 		if c := m.editor.Cursor(); c != nil {
@@ -223,6 +223,22 @@ func (m *model) readerLines() []string {
 	return out
 }
 
+// bottomLines puts the inbox in the bottom right corner. If the key help leaves
+// no room there it goes one line up, and if that is full too it is left out.
+func (m *model) bottomLines() []string {
+	lines := []string{m.statusLine(), faint.Render(m.help())}
+	placed := m.inbox == ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		room := m.width - ansi.StringWidth(m.inbox) - 1
+		if !placed && ansi.StringWidth(lines[i])+2 <= room {
+			lines[i] = m.fit(lines[i], room) + faint.Render(m.inbox)
+			placed = true
+		}
+		lines[i] = m.fit(lines[i], m.width)
+	}
+	return lines
+}
+
 func (m *model) statusLine() string {
 	switch {
 	case m.busy != "":
@@ -250,7 +266,7 @@ func (m *model) help() string {
 	case m.editing:
 		return " F5 run | Tab to table | Ctrl+C quit"
 	case len(m.views) > 1:
-		return " F5 run | Enter read | Space mark | A mark all | D trash | Esc back | Tab to SQL | Q quit"
+		return " F5 run | Enter read | Space mark | A all | D trash | Esc back | Tab to SQL | Q quit"
 	}
 	return " F5 run | Enter open | Space mark | D trash | ←→ columns | Tab to SQL | Q quit"
 }

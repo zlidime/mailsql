@@ -161,6 +161,13 @@ func (c *cache) get(ctx context.Context, ids []string) (map[string]*engine.Messa
 	return out, rows.Err()
 }
 
+// size returns how many of these mails are cached, and their total size.
+func (c *cache) size(ctx context.Context, ids []string) (n int, bytes int64, err error) {
+	err = c.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0)
+		FROM mail WHERE id IN (SELECT value FROM json_each(?))`, jsonOf(ids)).Scan(&n, &bytes)
+	return n, bytes, err
+}
+
 // put adds mails that were read after the given point in the change log.
 func (c *cache) put(ctx context.Context, history uint64, mails []*engine.Message) error {
 	return c.at(ctx, history, func(tx *sql.Tx) error {

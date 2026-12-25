@@ -375,3 +375,33 @@ func TestDeleteLive(t *testing.T) {
 		t.Error("went over MaxDelete")
 	}
 }
+
+func TestInbox(t *testing.T) {
+	a := newAccount(30)
+	a.change("m00", nil, []string{"INBOX"}) // archived
+	dir := t.TempDir()
+	c := program(t, a, dir)
+	inbox := func(c *Client, want engine.Inbox) {
+		t.Helper()
+		gets := a.gets
+		got, err := c.Inbox(t.Context())
+		if err != nil || got != want {
+			t.Errorf("got %+v, %v, want %+v", got, err, want)
+		}
+		expect(t, "mails read to count the inbox", a.gets-gets, 0)
+	}
+	inbox(c, engine.Inbox{Mails: 29})
+	if _, _, err := c.List(t.Context(), "", 0); err != nil { // a query starts with this
+		t.Fatal(err)
+	}
+	if _, err := c.Fetch(t.Context(), []string{"m00", "m01", "m02"}, false); err != nil {
+		t.Fatal(err)
+	}
+	inbox(c, engine.Inbox{Mails: 29, Sized: 2, Bytes: 14})
+	if err := c.Trash(t.Context(), []string{"m01"}); err != nil {
+		t.Fatal(err)
+	}
+	inbox(c, engine.Inbox{Mails: 28, Sized: 1, Bytes: 7})
+	inbox(&Client{svc: c.svc, sleep: c.sleep, limit: limiter{max: engine.UnitsPerMinute, sleep: c.sleep}}, // --no-cache
+		engine.Inbox{Mails: 28})
+}

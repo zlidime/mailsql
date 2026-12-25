@@ -91,6 +91,24 @@ func Explain(w io.Writer, p *engine.Plan, c engine.Cost) {
 	}
 }
 
+// Inbox says how full the inbox is: "Inbox: 7218 mails, ~512 MB". The ~ marks a
+// size estimated from the mails whose size is known. With too few of those for
+// an estimate, there is no size.
+func Inbox(in engine.Inbox) string {
+	s := "Inbox: " + Plural(in.Mails, "mail")
+	if in.Sized < in.Mails && in.Sized < 100 {
+		return s
+	}
+	about, mb := "", float64(in.Bytes)/1e6
+	if in.Sized < in.Mails {
+		about, mb = "~", mb*float64(in.Mails)/float64(in.Sized)
+	}
+	if mb < 10 {
+		return fmt.Sprintf("%s, %s%.1f MB", s, about, mb)
+	}
+	return fmt.Sprintf("%s, %s%.0f MB", s, about, mb)
+}
+
 // Minutes formats an estimate.
 func Minutes(d time.Duration) string { return fmt.Sprintf("about %d min", int(d.Minutes())) }
 

@@ -84,6 +84,11 @@ address, and a mail on the very second of a date can be off. `--exact` reads eve
 instead. In the full-screen interface, mails are always read and checked before they are
 listed or moved to Trash. `DELETE` never uses this.
 
+The bottom right corner of the full-screen interface shows how many mails are in the inbox and
+their size. Archived mail does not count. Gmail does not tell the size, so mailsql adds up the
+mails it has read before. If it has not read all of them, it estimates the rest and shows `~`.
+With fewer than 100 known sizes, or with `--no-cache`, it shows only the number of mails.
+
 ## Cache
 
 mailsql remembers the mails it has read, so that running a query again is quick. It keeps
