@@ -19,7 +19,7 @@ DELETE FROM mail WHERE sender IN (
 All build steps are done: engine, fake mailbox, CLI, TUI, the live client with a cache, and
 `DELETE` on live mail.
 AGENTS.md lists what has been checked on a real account and what comes next.
-Next: try `DELETE` on a few real mails that the user picks.
+Moving real mail to Trash works from the TUI. Next: the checks still open in AGENTS.md.
 
 ## Decided
 

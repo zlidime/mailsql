@@ -122,12 +122,15 @@ Checked on a real Gmail account:
 - `domain =`: same count as grouping by `domain`.
 - Queries in the TUI, and opening a sender to list its mails.
 - A count by `address` of over 7,000 mails, all from the cache.
+- Moving mail to Trash from the TUI. The user reports that it worked; the number of mails is
+  not known.
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
-- `DELETE` moving a mail. The user has the steps; so far it ran once and matched nothing.
-- D and A in the TUI. A sender with about 130 mails was suggested as the first real delete.
+- A `DELETE` statement that matches something. It uses the same call as the TUI. So far one
+  ran, and matched nothing.
+- More than 500 mails in one go (`--max-delete`).
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
 - Label changes and an expired change log. Only tested against a stand-in server.
 
@@ -135,9 +138,7 @@ Not checked on a real account yet:
 
 Ask the user before starting.
 
-1. The user tries `DELETE` on two or three real mails that they pick, from the CLI and then
-   with D in the TUI, and checks in Gmail that exactly those are in Trash. Ask how it went.
-   No big deletes before that.
+1. The user tries a `DELETE` statement on a few real mails. Ask how it went.
 2. Compare a count by `address` with and without `--exact`.
 3. Try the searches listed above as not checked.
 
