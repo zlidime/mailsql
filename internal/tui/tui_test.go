@@ -288,3 +288,28 @@ func TestStartQueries(t *testing.T) {
 		t.Error("shows old mail")
 	}
 }
+
+// Groups that Gmail sorted are read before they are listed or trashed.
+func TestApproximate(t *testing.T) {
+	a := open(t)
+	a.query(DemoSQL)
+	a.shows("approximate", "deals@shop.example", "260", "Not read yet")
+	read := len(a.box.Fetched)
+	if read > 150 {
+		t.Errorf("read %d mails", read)
+	}
+	a.press("enter")
+	a.shows("Mails: deals@shop.example", "Last chance to save")
+	if len(a.box.Fetched) < 250 {
+		t.Error("did not read the group")
+	}
+	a.press("esc", "end", "d")
+	a.shows("Move 25 mails to Trash?", "Елена")
+	a.press("y")
+	a.shows("Moved 25 mails")
+	for _, x := range a.box.Messages {
+		if slices.Contains(x.Labels, "TRASH") != strings.Contains(x.From, "elena@") {
+			t.Fatalf("%s: %v", x.From, x.Labels)
+		}
+	}
+}

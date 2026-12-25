@@ -28,6 +28,7 @@ go vet ./...
 gofmt -l .                                    # must print nothing
 go test ./...
 go test -race ./internal/gmail ./internal/tui ./cmd/mailsql # these use goroutines
+go test -race -run 'Quick|Check' ./internal/engine
 go run ./cmd/mailsql --demo                   # TUI on a made-up mailbox
 go run ./cmd/mailsql --demo "EXPLAIN SELECT * FROM mail WHERE unread"
 ```
@@ -45,6 +46,7 @@ network nor credentials.
 | `internal/engine/search.go` | builds and quotes the Gmail search text |
 | `internal/engine/like.go` | `LIKE` that ignores case for all letters |
 | `internal/engine/engine.go` | runs a plan: list, fetch, load into SQLite, query; delete preview |
+| `internal/engine/quick.go` | approximate counts by sender without reading every mail |
 | `internal/gmail/auth.go` | sign-in and token file |
 | `internal/gmail/client.go` | API calls, quota limiter, retries, and the guard against sending |
 | `internal/gmail/message.go` | headers, addresses, body text |
@@ -87,6 +89,11 @@ network nor credentials.
   `TestDeleteWithTextInSubquery` checks it.
 - `guard` compares the whole request path and body. A new kind of write, such as undoing a
   delete, is refused until `trashRequest` allows it. Ask the user before you do that.
+- `Mailbox.List` is called from several goroutines at once (`listSenders`). The other methods
+  are not.
+- In an approximate result most of `Result.Mails` is missing. Call `Engine.Check` before you
+  show or trash mails behind a row.
+- Set `Exact` in tests that compare a search with reading everything.
 - Changing `scope` in `auth.go` makes the user sign in again.
 - `Client.Trash` sets `stale`, so that the next query brings the cached labels up to date.
 - The demo mails are from 2022 to 2025. A query for recent mail finds nothing there, so the
@@ -104,12 +111,13 @@ Checked on a real Gmail account:
 - `sender LIKE` for a whole word: same count with and without `--strict`.
 - `sender IN (SELECT ...)` with 10 senders.
 - `domain =`: same count as grouping by `domain`.
+- Queries in the TUI.
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
 - `DELETE` moving a mail. The user has the steps; so far it ran once and matched nothing.
-- Queries in the TUI (it opens).
+- Approximate counts: how long they take, and how far they are off compared with `--exact`.
 - Label changes and an expired change log. Only tested against a stand-in server.
 
 ## Next
@@ -119,7 +127,8 @@ Ask the user before starting.
 1. The user tries `DELETE` on two or three real mails that they pick, from the CLI and then
    with D in the TUI, and checks in Gmail that exactly those are in Trash. Ask how it went.
    No big deletes before that.
-2. Try the searches listed above as not checked.
+2. Compare a count by `address` with and without `--exact`.
+3. Try the searches listed above as not checked.
 
 ## Handing over
 

@@ -24,6 +24,7 @@ const ListPage = 500
 type Engine struct {
 	Mailbox   Mailbox
 	Strict    bool           // never send text conditions to Gmail
+	Exact     bool           // never give approximate counts; see quick.go
 	MaxScan   int            // most messages one scan may list; 0 means no limit
 	MaxDelete int            // most messages one DELETE may trash
 	Location  *time.Location // time zone of the date column; nil means local
@@ -53,8 +54,16 @@ type Result struct {
 	// cannot be told, as with joins, DISTINCT and UNION.
 	Behind [][]string
 	// Mails holds the messages read, by ID, without a body unless the query
-	// used it.
+	// used it. If the result is Approximate most are missing until Check.
 	Mails map[string]Message
+
+	// Approximate says that Gmail sorted the mails by sender, and that only
+	// Read of them were read.
+	Approximate bool
+	Read        int
+	plan        *Plan
+	from        map[string]string // address by ID, as Gmail sorted them
+	checked     map[string]bool
 }
 
 // Cost is what a statement needs from the Gmail API. If a scan has Later
@@ -67,6 +76,7 @@ type Cost struct {
 	BodyGets   int   // calls that fetch a message with its body
 	ListCalls  int
 	Incomplete bool
+	Quick      bool // far fewer calls than that, for an approximate result
 }
 
 // Preview is a DELETE that has not happened yet. IDs is final: Trash moves
@@ -195,7 +205,8 @@ func (e *Engine) Cost(ctx context.Context, p *Plan) (Cost, error) {
 	}
 	return Cost{Matches: l.matches, Messages: len(l.ids), Cached: len(cached),
 		Gets: len(bare) - len(cached), BodyGets: len(full),
-		ListCalls: s.listCalls, Incomplete: s.incomplete}, nil
+		ListCalls: s.listCalls, Incomplete: s.incomplete,
+		Quick: p.quick != nil && quickPays(len(bare)-len(cached))}, nil
 }
 
 // reads collects the messages a plan may read without and with their bodies.
@@ -247,10 +258,19 @@ func (e *Engine) Read(ctx context.Context, id string) (Message, error) {
 // FormatDate formats a time like the date column.
 func (e *Engine) FormatDate(t time.Time) string { return t.In(e.loc()).Format(dateFormat) }
 
-// PreviewIDs previews trashing messages picked from a result.
+// AllowPick reports whether this many messages picked from r may be trashed.
+func (e *Engine) AllowPick(r *Result, ids []string) error {
+	return e.allowDelete(len(ids), r.Incomplete)
+}
+
+// PreviewIDs previews trashing messages picked from a result. If that is
+// approximate they must have been through Check.
 func (e *Engine) PreviewIDs(r *Result, ids []string) (*Preview, error) {
-	if err := e.allowDelete(len(ids), r.Incomplete); err != nil {
+	if err := e.AllowPick(r, ids); err != nil {
 		return nil, err
+	}
+	if !r.Checked(ids) {
+		return nil, errors.New("refusing to delete mails that have not been checked")
 	}
 	pr := &Preview{IDs: slices.Clone(ids)}
 	slices.SortStableFunc(pr.IDs, func(a, b string) int { return r.Mails[b].Date.Compare(r.Mails[a].Date) })
@@ -342,22 +362,41 @@ func (s *session) run(ctx context.Context, p *Plan, behind bool) (*Result, error
 	if err != nil {
 		return nil, err
 	}
+	if p.quick != nil && behind {
+		cached, err := s.cached(ctx, l.ids, false)
+		if err != nil {
+			return nil, err
+		}
+		if quickPays(len(l.ids) - len(cached)) {
+			return s.runQuick(ctx, db, p, l.ids, cached)
+		}
+	}
 	if err := s.fetch(ctx, l.ids, p.NeedBody); err != nil {
 		return nil, err
 	}
 	var mails [][]any
 	for _, id := range l.ids {
 		if m, ok := s.msgs[id]; ok {
-			address, domain := addressOf(m.Sender)
-			mails = append(mails, []any{m.ID, m.ThreadID, m.Sender, address, domain, m.Recipient, m.Subject,
-				m.Date.In(s.loc()).Format(dateFormat), strings.Join(m.Labels, ","), m.Size,
-				m.unread(), l.attached[m.ID], m.Body})
+			mails = append(mails, s.row(m, l.attached[m.ID]))
 		}
 	}
 	if err := insert(ctx, db, "mail", mails); err != nil {
 		return nil, err
 	}
 
+	return s.query(ctx, db, p, behind)
+}
+
+// row is a message as a row of the mail table.
+func (s *session) row(m Message, attached bool) []any {
+	address, domain := addressOf(m.Sender)
+	return []any{m.ID, m.ThreadID, m.Sender, address, domain, m.Recipient, m.Subject,
+		m.Date.In(s.loc()).Format(dateFormat), strings.Join(m.Labels, ","), m.Size,
+		m.unread(), attached, m.Body}
+}
+
+// query runs p on the mails in db.
+func (s *session) query(ctx context.Context, db *sql.DB, p *Plan, behind bool) (*Result, error) {
 	query, grouped := p.sql(), false
 	if behind {
 		var q string

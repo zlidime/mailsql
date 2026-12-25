@@ -143,6 +143,22 @@ Also:
 - The limiter allows 5,500 units in any 60 seconds, so small queries finish at once.
 - Show progress and allow cancelling.
 
+### Approximate counts
+
+`internal/engine/quick.go`. A mail costs 20 units to read, but listing up to 500 mails of one
+sender costs 5. So for a query that needs only `address`, `domain` or `id`, read a sample, list
+the rest of those senders (`<search> from:"x"`), and repeat until that no longer pays.
+- Gmail may put `my-news@x` with `news@x`. If both lists have a mail, the longer address wins,
+  and a few mails of each large group are read to find senders hidden in it.
+- Only if reading everything takes over a minute, and not with `--exact` or `--strict`.
+- Only one plain `SELECT` from `mail`. Top-level conditions on `unread` and `date` are left to
+  Gmail; those on `address` and `domain` are checked by SQLite. Anything else is read normally.
+- This is the one exception to the rule that SQLite reapplies the full `WHERE`, so the result
+  is marked approximate.
+- Never for `DELETE` or a subquery. Mails picked in the TUI go through `Engine.Check`, which
+  reads them and applies the full `WHERE`. `PreviewIDs` refuses mails that have not.
+- The guessed addresses are not cached. The mails that were read are.
+
 ### Cache
 
 One SQLite file per account in the user cache directory, mode 0600 (`internal/gmail/cache.go`).

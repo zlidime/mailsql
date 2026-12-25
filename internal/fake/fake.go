@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -30,6 +31,7 @@ type Message struct {
 type Mailbox struct {
 	Messages []Message
 
+	mu       sync.Mutex
 	Searches []string // every List
 	Fetched  []string // every ID fetched
 	Bodies   bool     // whether any Fetch asked for bodies
@@ -37,7 +39,9 @@ type Mailbox struct {
 }
 
 func (b *Mailbox) List(ctx context.Context, search string, limit int) ([]string, bool, error) {
+	b.mu.Lock()
 	b.Searches = append(b.Searches, search)
+	b.mu.Unlock()
 	match, err := parseSearch(search)
 	if err != nil {
 		return nil, false, err

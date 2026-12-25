@@ -176,13 +176,19 @@ func (m *model) previewLines() []string {
 	case len(ids) == 0:
 		return []string{faint.Render("No mails are behind this row.")}
 	case !v.grouped:
-		x := m.result.Mails[ids[0]]
+		x, ok := m.result.Mails[ids[0]]
+		if !ok {
+			return []string{faint.Render("Not read yet. Enter opens it.")}
+		}
 		return []string{bold.Render(text.Cell(x.Subject, 0)),
 			"From:   " + text.Cell(x.Sender, 0), "To:     " + text.Cell(x.Recipient, 0),
 			"Date:   " + m.engine.FormatDate(x.Date), "Labels: " + text.Cell(strings.Join(x.Labels, ", "), 0),
 			fmt.Sprintf("Size:   %d bytes", x.Size)}
 	}
 	out := []string{bold.Render(text.Plural(len(ids), "mail"))}
+	if !m.result.Checked(ids) {
+		return append(out, faint.Render("Not read yet. Enter reads and lists them."))
+	}
 	for i, id := range m.newestFirst(ids) {
 		if i == m.previewHeight()-1 {
 			break

@@ -72,6 +72,17 @@ query uses `body` (`SELECT *` does). The first minute's worth comes at once. So:
   `has_attachment`. Those go into the Gmail search.
 - A query stops at 10,000 mails per search. Change that with `--max-scan`.
 
+A query that needs only `address` or `domain`, such as a count by sender, is much faster.
+mailsql reads a few mails of each sender and lets Gmail find the others. It does this when reading
+every mail would take over a minute, the query has one plain `SELECT` from `mail`, and the
+other conditions are only about `unread` and `date`. A plain `count(*)` with such conditions
+works the same way.
+
+The result is then approximate, and mailsql says so: Gmail can count a mail for a similar
+address, and a mail on the very second of a date can be off. `--exact` reads every mail
+instead. In the full-screen interface, mails are always read and checked before they are
+listed or moved to Trash. `DELETE` never uses this.
+
 ## Cache
 
 mailsql remembers the mails it has read, so that running a query again is quick. It keeps

@@ -35,6 +35,9 @@ type Plan struct {
 	src   string
 	stmt  ast.Stmt
 	inner []inner
+
+	quick      *Plan // see quickPlan; nil if not possible
+	needSender bool  // for a quick plan: whether it uses address or domain
 }
 
 // inner is a subquery that runs before the rest of the statement, so that the
@@ -119,6 +122,7 @@ func (e *Engine) NewPlan(sql string) (*Plan, error) {
 				"and then the wrong mails could be deleted; use --strict", bad)
 		}
 	}
+	p.quick = e.quickPlan(p, db)
 	return p, nil
 }
 
@@ -143,6 +147,13 @@ func (p *Plan) sentText(scans []Scan) string {
 	return ""
 }
 
+func evalIn(db *sql.DB) func(string) (any, error) {
+	return func(expr string) (v any, err error) {
+		err = db.QueryRow("SELECT " + expr).Scan(&v)
+		return v, err
+	}
+}
+
 // scans translates every reference to mail. Without answers it also collects
 // the subqueries to run first. With answers it leaves those subqueries out.
 func (e *Engine) scans(p *Plan, db *sql.DB, answers map[*ast.SelectStmt][]any) []Scan {
@@ -150,10 +161,7 @@ func (e *Engine) scans(p *Plan, db *sql.DB, answers map[*ast.SelectStmt][]any) [
 	scan := func(at ast.Node, name string, where ast.Expr) {
 		t := &translator{
 			src: p.src, name: name, strict: e.Strict, loc: e.loc(), answers: answers,
-			eval: func(expr string) (v any, err error) {
-				err = db.QueryRow("SELECT " + expr).Scan(&v)
-				return v, err
-			},
+			eval: evalIn(db),
 			runFirst: func(s *ast.SelectStmt) bool {
 				if answers != nil {
 					_, ok := answers[s]

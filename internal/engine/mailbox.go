@@ -13,7 +13,8 @@ import (
 type Mailbox interface {
 	// List returns the IDs matching a Gmail search, newest first, leaving out
 	// Spam and Trash. If limit > 0 it returns at most limit IDs, and more
-	// reports whether others were left out.
+	// reports whether others were left out. Unlike the other methods it can be
+	// called from several goroutines at once.
 	List(ctx context.Context, search string, limit int) (ids []string, more bool, err error)
 	// Fetch returns the messages with these IDs. Messages that no longer exist
 	// are left out. Body is only filled in when body is true.

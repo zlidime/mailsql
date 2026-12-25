@@ -10,6 +10,21 @@ import (
 	"mailsql/internal/engine"
 )
 
+// Used says how many mails a result is made from.
+func Used(r *engine.Result, noun string) string {
+	s := Plural(r.Fetched, noun)
+	switch {
+	case r.Approximate:
+		s += fmt.Sprintf(" (%d read, %d from the cache)", r.Read, r.Cached)
+	case r.Cached > 0:
+		s += fmt.Sprintf(" (%d from the cache)", r.Cached)
+	}
+	return s
+}
+
+// Approximate explains an approximate result.
+const Approximate = "approximate, because Gmail sorted the mails by sender (--exact reads them all)"
+
 // Search returns the Gmail search of a scan, or words for a special one.
 func Search(s engine.Scan) string {
 	switch {
@@ -63,6 +78,10 @@ func Explain(w io.Writer, p *engine.Plan, c engine.Cost) {
 	}
 	if d := engine.ReadTime(c.Gets, c.BodyGets); d > 0 {
 		fmt.Fprintf(w, "Time: %s%s, because of Gmail's quota\n", atMost, Minutes(d))
+	}
+	if c.Quick {
+		fmt.Fprintln(w, "It will take far fewer calls than that: Gmail sorts the mails by sender. "+
+			"The result is then approximate, unless you use --exact.")
 	}
 	if p.Delete {
 		fmt.Fprintln(w, "Moving the result to Trash needs further calls.")

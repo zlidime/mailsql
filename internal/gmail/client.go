@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	api "google.golang.org/api/gmail/v1"
@@ -33,7 +34,8 @@ const (
 	trashBatch = 1000 // the most batchModify takes
 )
 
-// Client implements engine.Mailbox. It is not for use by several goroutines.
+// Client implements engine.Mailbox. Only List is for use by
+// several goroutines.
 type Client struct {
 	svc   *api.Service
 	limit limiter
@@ -41,9 +43,9 @@ type Client struct {
 
 	labels map[string]string // label names by ID, once loaded
 
-	cache   *cache // nil without one
-	history uint64 // where in the change log the cache was after the last sync
-	stale   bool   // labels may have changed since then
+	cache   *cache      // nil without one
+	history uint64      // where in the change log the cache was after the last sync
+	stale   atomic.Bool // labels may have changed since then
 }
 
 func newClient(ctx context.Context, hc *http.Client, opts ...option.ClientOption) (*Client, error) {
@@ -98,7 +100,7 @@ func trashRequest(r *http.Request) ([]byte, error) {
 }
 
 func (c *Client) List(ctx context.Context, search string, limit int) (ids []string, more bool, err error) {
-	c.stale = true // a new statement, or a new part of one
+	c.stale.Store(true) // a new statement, or a new part of one
 	return c.list(ctx, limit, func(call *api.UsersMessagesListCall) {
 		if search != "" {
 			call.Q(search)
@@ -149,14 +151,14 @@ func (c *Client) Cached(ctx context.Context, ids []string) ([]string, error) {
 }
 
 func (c *Client) Fetch(ctx context.Context, ids []string, body bool) ([]engine.Message, error) {
-	if c.stale {
+	if c.stale.Load() {
 		c.labels = nil
 		if c.cache != nil {
 			if err := c.sync(ctx); err != nil {
 				return nil, err
 			}
 		}
-		c.stale = false
+		c.stale.Store(false)
 	}
 	names, err := c.labelNames(ctx)
 	if err != nil {
@@ -179,7 +181,7 @@ func (c *Client) Fetch(ctx context.Context, ids []string, body bool) ([]engine.M
 		if errors.Is(err, errMoved) {
 			// Changes may have come between reading these and now. Leave them
 			// out, and get in step again before the next ones.
-			c.stale = true
+			c.stale.Store(true)
 		} else if err != nil {
 			return nil, err
 		}
@@ -280,7 +282,7 @@ func (c *Client) get(ctx context.Context, id string, body bool) (*engine.Message
 // Trash moves exactly these messages to Trash. Repeating a request does no
 // harm, so it is safe to try again when Gmail is busy.
 func (c *Client) Trash(ctx context.Context, ids []string) error {
-	c.stale = true
+	c.stale.Store(true)
 	done := 0
 	for batch := range slices.Chunk(ids, trashBatch) {
 		_, err := do(ctx, c, engine.TrashUnits, func() (struct{}, error) {

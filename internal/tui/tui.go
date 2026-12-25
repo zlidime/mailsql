@@ -94,7 +94,14 @@ type (
 	resultMsg  struct{ *engine.Result }
 	previewMsg struct{ *engine.Preview }
 	trashedMsg struct{ ids []string }
-	readMsg    reader
+	checkedMsg struct { // mails of an approximate result, now read
+		*engine.Result
+		dropped []string // do not belong to their rows
+		preview *engine.Preview
+		open    string // title of the list to open, if there is no preview
+		ids     []string
+	}
+	readMsg reader
 )
 
 func newModel(ctx context.Context, e *engine.Engine, sql string) *model {
@@ -243,7 +250,7 @@ func (m *model) tableKey(k string) tea.Cmd {
 		v.cursor++
 		m.say(text.Plural(len(m.marked), "mail") + " marked.")
 	case "d", "D":
-		m.askTrash()
+		return m.askTrash()
 	}
 	m.clamp()
 	return nil
@@ -295,13 +302,10 @@ func (m *model) open() tea.Cmd {
 	}
 	if v.grouped {
 		title := text.Cell(v.rows[v.cursor][0], 40)
-		mails := &view{title: title, columns: []string{"date", "sender", "subject"}}
-		for _, id := range ids {
-			x := m.result.Mails[id]
-			mails.rows = append(mails.rows, cells([]any{m.engine.FormatDate(x.Date), x.Sender, x.Subject}))
-			mails.behind = append(mails.behind, []string{id})
+		if !m.result.Checked(ids) {
+			return m.check(ids, title)
 		}
-		m.views = append(m.views, mails)
+		m.list(title, ids)
 		m.say("")
 		return nil
 	}
@@ -316,6 +320,35 @@ func (m *model) open() tea.Cmd {
 	})
 }
 
+// list opens a table of mails.
+func (m *model) list(title string, ids []string) {
+	mails := &view{title: title, columns: []string{"date", "sender", "subject"}}
+	for _, id := range m.newestFirst(ids) {
+		x := m.result.Mails[id]
+		mails.rows = append(mails.rows, cells([]any{m.engine.FormatDate(x.Date), x.Sender, x.Subject}))
+		mails.behind = append(mails.behind, []string{id})
+	}
+	m.views = append(m.views, mails)
+}
+
+// check reads mails that Gmail put behind a row of an approximate result, and
+// then opens them as a list, or asks about trashing them if title is "".
+func (m *model) check(ids []string, title string) tea.Cmd {
+	r := m.result
+	return m.start("reading "+text.Plural(len(ids), "mail"), func(ctx context.Context, e *engine.Engine) (tea.Msg, error) {
+		r, kept, err := e.Check(ctx, r, ids)
+		if err != nil {
+			return nil, err
+		}
+		msg := checkedMsg{Result: r, open: title, ids: kept}
+		msg.dropped = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(kept, id) })
+		if title == "" && len(kept) > 0 {
+			msg.preview, err = e.PreviewIDs(r, kept)
+		}
+		return msg, err
+	})
+}
+
 func (m *model) newestFirst(ids []string) []string {
 	ids = slices.Clone(ids)
 	slices.SortStableFunc(ids, func(a, b string) int {
@@ -325,25 +358,33 @@ func (m *model) newestFirst(ids []string) []string {
 }
 
 // askTrash asks about the marked mails, or the row under the cursor if none are.
-func (m *model) askTrash() {
+func (m *model) askTrash() tea.Cmd {
 	v := m.view()
 	ids := m.markedIDs()
 	if len(ids) == 0 {
 		if v.behind == nil {
 			m.fail(errUnknown)
-			return
+			return nil
 		}
 		ids = v.selected()
 	}
 	if len(ids) == 0 {
-		return
+		return nil
+	}
+	if err := m.engine.AllowPick(m.result, ids); err != nil {
+		m.fail(err)
+		return nil
+	}
+	if !m.result.Checked(ids) {
+		return m.check(ids, "")
 	}
 	pr, err := m.engine.PreviewIDs(m.result, ids)
 	if err != nil {
 		m.fail(err)
-		return
+		return nil
 	}
 	m.ask = pr
+	return nil
 }
 
 func (m *model) markedIDs() []string {
@@ -490,6 +531,10 @@ func (m *model) finish(msg tea.Msg) {
 		if msg.Cached > 0 {
 			m.fetched += fmt.Sprintf(", %d from the cache", msg.Cached)
 		}
+		if msg.Approximate {
+			m.fetched = text.Used(msg.Result, "mail")
+			m.warning = "Counts are " + text.Approximate
+		}
 		if msg.Incomplete {
 			m.warning = fmt.Sprintf("Stopped at %d mails (--max-scan), so rows and counts may be wrong", m.engine.MaxScan)
 		}
@@ -502,6 +547,20 @@ func (m *model) finish(msg tea.Msg) {
 			return
 		}
 		m.ask = msg.Preview
+	case checkedMsg:
+		m.result = msg.Result
+		m.fetched = text.Used(msg.Result, "mail")
+		m.say("")
+		if len(msg.dropped) > 0 {
+			m.remove(msg.dropped)
+			m.say(text.Plural(len(msg.dropped), "mail") + " left out: not from this sender, or changed since.")
+		}
+		switch {
+		case msg.preview != nil:
+			m.ask = msg.preview
+		case len(msg.ids) > 0:
+			m.list(msg.open, msg.ids)
+		}
 	case trashedMsg:
 		m.remove(msg.ids)
 		m.say("Moved " + text.Plural(len(msg.ids), "mail") + " to Trash. Press F5 to refresh the counts.")

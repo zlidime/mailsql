@@ -51,6 +51,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	}
 	demo := fs.Bool("demo", false, "use a made-up mailbox instead of Gmail")
 	strict := fs.Bool("strict", false, "do not send text conditions to Gmail; slower, but misses nothing")
+	exact := fs.Bool("exact", false, "read every mail, even if a much faster approximate count is possible")
 	maxScan := fs.Int("max-scan", 10000, "most messages to read per reference to mail; 0 means no limit")
 	maxDelete := fs.Int("max-delete", 500, "most messages one DELETE may move to Trash")
 	noCache := fs.Bool("no-cache", false, "neither use nor keep senders, subjects and so on in a file")
@@ -62,7 +63,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		fs.Usage()
 		return errors.New("expected at most one SQL statement, in quotes")
 	}
-	e := &engine.Engine{Strict: *strict, MaxScan: *maxScan, MaxDelete: *maxDelete}
+	e := &engine.Engine{Strict: *strict, Exact: *exact, MaxScan: *maxScan, MaxDelete: *maxDelete}
 	if *demo {
 		e.Mailbox = fake.Demo()
 	} else {
@@ -115,11 +116,10 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		return err
 	}
 	table(out, r.Columns, r.Rows, *width)
-	fmt.Fprintf(errOut, "%s from %s", text.Plural(len(r.Rows), "row"), text.Plural(r.Fetched, "message"))
-	if r.Cached > 0 {
-		fmt.Fprintf(errOut, " (%d from the cache)", r.Cached)
+	fmt.Fprintf(errOut, "%s from %s\n", text.Plural(len(r.Rows), "row"), text.Used(r, "message"))
+	if r.Approximate {
+		fmt.Fprintln(errOut, "This is", text.Approximate)
 	}
-	fmt.Fprintln(errOut)
 	if r.Incomplete {
 		fmt.Fprintf(errOut, "Warning: stopped at %d messages (--max-scan), so rows and counts may be wrong\n", *maxScan)
 	}

@@ -241,7 +241,9 @@ func TestNothingMissed(t *testing.T) {
 	all.Messages = append(all.Messages, edges...)
 	for _, w := range wheres {
 		sql := "SELECT id FROM mail WHERE " + w
-		got, want := ids(query(t, newEngine(searched), sql)), ids(query(t, newEngine(&everything{Mailbox: all}), sql))
+		one, two := newEngine(searched), newEngine(&everything{Mailbox: all})
+		one.Exact, two.Exact = true, true
+		got, want := ids(query(t, one, sql)), ids(query(t, two, sql))
 		if got != want {
 			t.Errorf("%s: searching and reading everything differ", w)
 		}
