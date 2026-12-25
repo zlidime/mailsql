@@ -129,12 +129,13 @@ Checked on a real Gmail account:
 - Queries in the TUI, and opening a sender to list its mails.
 - A count by `address` of over 7,000 mails, all from the cache.
 - Moving mail to Trash from the TUI. The user reports that it worked; the number of mails is
-  not known.
+  not known. The user later reported another delete that worked, without saying whether it was
+  from the TUI or a `DELETE` statement.
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
-- A `DELETE` statement that matches something. It uses the same call as the TUI. So far two
-  ran, and matched nothing.
+- A `DELETE` statement that matches something, unless the later delete above was one. It uses
+  the same call as the TUI. The two seen so far matched nothing.
 - More than 500 mails in one go (`--max-delete`).
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
 - Label changes and an expired change log. Only tested against a stand-in server.
