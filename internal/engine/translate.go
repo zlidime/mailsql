@@ -18,6 +18,7 @@ type translator struct {
 	src    string
 	name   string // what the query calls this reference
 	strict bool
+	quoted map[*ast.Ident]bool // text in double quotes
 	loc    *time.Location
 	eval   func(expr string) (any, error)
 
@@ -28,6 +29,7 @@ type translator struct {
 
 	words []string // LIKE conditions sent to Gmail, which matches whole words
 	local []string // conditions not sent
+	hints []string // conditions that are probably a mistake
 	later []string // conditions that wait for a subquery
 }
 
@@ -180,6 +182,9 @@ func (t *translator) equals(col string, e ast.Expr) *search {
 	}
 	v, _ := t.constant(e)
 	s, ok := v.(string)
+	if ok && strings.Contains(s, "%") && slices.Contains(textColumns, col) {
+		t.hints = append(t.hints, fmt.Sprintf("%% only works with LIKE: %s LIKE %s", col, t.text(e)))
+	}
 	if !ok || t.strict {
 		return nil
 	}
@@ -188,6 +193,8 @@ func (t *translator) equals(col string, e ast.Expr) *search {
 	}
 	return contains(col, s)
 }
+
+var textColumns = []string{"sender", "address", "domain", "recipient", "subject", "body"}
 
 // fromColumns are the columns that Gmail searches with from:.
 var fromColumns = []string{"sender", "address", "domain"}
@@ -362,26 +369,26 @@ func (t *translator) column(e ast.Expr) string {
 
 // constant evaluates e with SQLite if it does not depend on any row.
 func (t *translator) constant(e ast.Expr) (any, bool) {
-	if !isConstant(e) {
+	if !t.isConstant(e) {
 		return nil, false
 	}
 	v, err := t.eval(t.text(e))
 	return v, err == nil
 }
 
-func isConstant(e ast.Expr) bool {
+func (t *translator) isConstant(e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.Literal:
 		return true
 	case *ast.Ident:
 		n := strings.ToLower(e.Name)
-		return e.Quote == ast.QuoteNone && (n == "true" || n == "false")
+		return t.quoted[e] || e.Quote == ast.QuoteNone && (n == "true" || n == "false")
 	case *ast.ParenExpr:
-		return isConstant(e.X)
+		return t.isConstant(e.X)
 	case *ast.UnaryExpr:
-		return isConstant(e.X)
+		return t.isConstant(e.X)
 	case *ast.BinaryExpr:
-		return isConstant(e.X) && isConstant(e.Y)
+		return t.isConstant(e.X) && t.isConstant(e.Y)
 	case *ast.FuncCall:
 		switch strings.ToLower(e.Name.Name) {
 		case "date", "datetime", "strftime", "lower", "upper":
@@ -389,7 +396,7 @@ func isConstant(e ast.Expr) bool {
 			return false
 		}
 		return !e.Star && e.Filter == nil && e.Over == nil && len(e.OrderBy) == 0 &&
-			!slices.ContainsFunc(e.Args, func(a ast.Expr) bool { return !isConstant(a) })
+			!slices.ContainsFunc(e.Args, func(a ast.Expr) bool { return !t.isConstant(a) })
 	}
 	return false
 }

@@ -18,6 +18,7 @@ type Scan struct {
 	Nothing bool     // cannot match, so it is not run
 	Words   []string // LIKE conditions sent to Gmail, which can miss matches
 	Local   []string // conditions not sent, only checked by SQLite
+	Hints   []string // conditions that are probably a mistake
 	Later   []string // sender, address or domain IN (SELECT ...): narrows Search once that has run
 
 	inner    bool   // belongs to a subquery that runs first
@@ -36,8 +37,9 @@ type Plan struct {
 	stmt  ast.Stmt
 	inner []inner
 
-	quick      *Plan // see quickPlan; nil if not possible
-	needSender bool  // for a quick plan: whether it uses address or domain
+	quoted     map[*ast.Ident]bool // "text" in double quotes; see quotedText
+	quick      *Plan               // see quickPlan; nil if not possible
+	needSender bool                // for a quick plan: whether it uses address or domain
 }
 
 // inner is a subquery that runs before the rest of the statement, so that the
@@ -68,6 +70,7 @@ func (e *Engine) NewPlan(sql string) (*Plan, error) {
 	if err := check(p.stmt); err != nil {
 		return nil, err
 	}
+	p.quoted = quotedText(p.stmt)
 	switch s := p.stmt.(type) {
 	case *ast.SelectStmt:
 	case *ast.DeleteStmt:
@@ -160,7 +163,7 @@ func (e *Engine) scans(p *Plan, db *sql.DB, answers map[*ast.SelectStmt][]any) [
 	var out []Scan
 	scan := func(at ast.Node, name string, where ast.Expr) {
 		t := &translator{
-			src: p.src, name: name, strict: e.Strict, loc: e.loc(), answers: answers,
+			src: p.src, name: name, strict: e.Strict, quoted: p.quoted, loc: e.loc(), answers: answers,
 			eval: evalIn(db),
 			runFirst: func(s *ast.SelectStmt) bool {
 				if answers != nil {
@@ -172,7 +175,7 @@ func (e *Engine) scans(p *Plan, db *sql.DB, answers map[*ast.SelectStmt][]any) [
 		}
 		s := t.where(where, false)
 		out = append(out, Scan{Search: s.String(), Nothing: s == nothing,
-			Words: t.words, Local: t.local, Later: t.later,
+			Words: t.words, Local: t.local, Later: t.later, Hints: t.hints,
 			textTerm: s.firstText(),
 			inner: slices.ContainsFunc(p.inner, func(in inner) bool {
 				return in.stmt.Pos() <= at.Pos() && at.End() <= in.stmt.End()
@@ -213,7 +216,7 @@ func (e *Engine) addInner(p *Plan, s *ast.SelectStmt) bool {
 	ast.Walk(s, func(n ast.Node) bool {
 		// SQLite reads an unknown "name" as a string, which would hide that it
 		// refers to the outer query.
-		if id, ok := n.(*ast.Ident); ok && id.Quote == ast.QuoteDouble &&
+		if id, ok := n.(*ast.Ident); ok && id.Quote == ast.QuoteDouble && !p.quoted[id] &&
 			!slices.Contains(columns, strings.ToLower(id.Name)) {
 			alone = false
 		}
@@ -275,19 +278,121 @@ func isGrouped(q *ast.SelectQuery) bool {
 		case *ast.SelectStmt:
 			return false // its aggregates are its own
 		case *ast.FuncCall:
-			switch strings.ToLower(n.Name.Name) {
-			case "min", "max":
-				found = found || n.Over == nil && len(n.Args) == 1
-			case "count", "sum", "total", "avg", "group_concat", "string_agg", "median",
-				"percentile", "percentile_cont", "percentile_disc", "json_group_array",
-				"json_group_object", "jsonb_group_array", "jsonb_group_object":
-				found = found || n.Over == nil
-			}
+			found = found || isAggregate(n)
 		}
 		return !found
 	}
 	for _, c := range q.Columns {
 		ast.Walk(c, look)
+	}
+	return found
+}
+
+func isAggregate(f *ast.FuncCall) bool {
+	switch strings.ToLower(f.Name.Name) {
+	case "min", "max":
+		return f.Over == nil && len(f.Args) == 1
+	case "count", "sum", "total", "avg", "group_concat", "string_agg", "median",
+		"percentile", "percentile_cont", "percentile_disc", "json_group_array",
+		"json_group_object", "jsonb_group_array", "jsonb_group_object":
+		return f.Over == nil
+	}
+	return false
+}
+
+// checkGroups refuses a query such as SELECT address, count(*) FROM mail.
+// Without GROUP BY that is one row for all mails, with the address of any one
+// of them, and trashing that row would trash them all.
+func checkGroups(q *ast.SelectQuery) error {
+	if refs, _ := sources(q.From); len(refs) == 0 || len(q.GroupBy) > 0 {
+		return nil
+	}
+	var calls []*ast.FuncCall
+	bare := ""
+	// look notes the aggregates in e and, if it is shown, the first mail column
+	// outside of them.
+	var look func(e ast.Node, shown bool)
+	look = func(e ast.Node, shown bool) {
+		ast.Walk(e, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.SelectStmt:
+				return false // a query of its own
+			case *ast.FuncCall:
+				if isAggregate(n) {
+					calls = append(calls, n)
+					return false
+				}
+				for _, a := range n.Args { // not the name, which may be date
+					look(a, shown)
+				}
+				return false
+			case *ast.Star:
+				if shown && bare == "" {
+					bare = "*"
+				}
+			case *ast.Ident:
+				if c := strings.ToLower(n.Name); shown && bare == "" && slices.Contains(columns, c) {
+					bare = c
+				}
+			}
+			return true
+		})
+	}
+	for _, c := range q.Columns {
+		look(c.Expr, true)
+	}
+	if q.Having != nil {
+		look(q.Having, false)
+	}
+	if len(calls) == 0 || bare == "" {
+		return nil
+	}
+	if name := strings.ToLower(calls[0].Name.Name); len(calls) == 1 && (name == "min" || name == "max") {
+		return nil // SQLite then takes the other columns from the mail with that value
+	}
+	if bare == "*" {
+		return errors.New("* does not go with a count of all mails; name the columns and add GROUP BY")
+	}
+	return fmt.Errorf("%s would be from just one of the mails counted; add GROUP BY %s", bare, bare)
+}
+
+// quotedText finds the names in double quotes that SQLite will read as text,
+// because nothing has that name. It finds none if the query has other sources
+// than mail, whose columns could have it.
+func quotedText(stmt ast.Stmt) map[*ast.Ident]bool {
+	names := map[string]bool{"rowid": true, "oid": true, "_rowid_": true}
+	for _, c := range columns {
+		names[c] = true
+	}
+	found := map[*ast.Ident]bool{}
+	onlyMail := true
+	ast.Walk(stmt, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CTE:
+			onlyMail = false
+		case *ast.TableRef:
+			onlyMail = onlyMail && isMail(n.Name)
+			if n.Alias != nil {
+				names[strings.ToLower(n.Alias.Name)] = true
+			}
+		case *ast.ResultColumn:
+			if n.Alias != nil {
+				names[strings.ToLower(n.Alias.Name)] = true
+			}
+		case *ast.Ident:
+			if n.Quote == ast.QuoteDouble {
+				found[n] = true
+			}
+		}
+		return onlyMail
+	})
+	if !onlyMail {
+		return nil
+	}
+	for id := range found {
+		if names[strings.ToLower(id.Name)] {
+			delete(found, id)
+		}
 	}
 	return found
 }
@@ -314,6 +419,9 @@ func (p *Plan) text(from, to int) string {
 // check rejects what the translation does not account for.
 func check(stmt ast.Stmt) (err error) {
 	ast.Walk(stmt, func(n ast.Node) bool {
+		if err != nil {
+			return false // the first problem counts
+		}
 		switch n := n.(type) {
 		case *ast.BindParam:
 			err = fmt.Errorf("parameters are not supported: %s", n.Raw)
@@ -321,6 +429,8 @@ func check(stmt ast.Stmt) (err error) {
 			if strings.EqualFold(n.Name.Name, "mail") {
 				err = errors.New("a WITH table cannot be called mail")
 			}
+		case *ast.SelectQuery:
+			err = checkGroups(n)
 		}
 		return err == nil
 	})

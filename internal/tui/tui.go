@@ -509,6 +509,9 @@ func (m *model) handle(msg tea.Msg) {
 		if len(msg.Words) > 0 {
 			m.warning = "Gmail matches whole words, so LIKE can miss mails (--strict avoids it)"
 		}
+		if len(msg.Hints) > 0 {
+			m.warning = text.OneLine(msg.Hints[0])
+		}
 	case fetchMsg:
 		m.fetched = text.Plural(msg.Total, "mail") + " to read"
 		if msg.Done < msg.Total {

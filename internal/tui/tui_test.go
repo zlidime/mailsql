@@ -343,3 +343,11 @@ func TestMarkAll(t *testing.T) {
 		}
 	}
 }
+
+func TestMistakes(t *testing.T) {
+	a := open(t)
+	a.query(`SELECT address, count(*) FROM mail`)
+	a.shows("add GROUP BY address")
+	a.query(`SELECT address FROM mail WHERE address = '%deals%'`)
+	a.shows("0 rows.", "% only works with LIKE: address LIKE '%deals%'")
+}

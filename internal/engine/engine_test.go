@@ -692,3 +692,66 @@ func TestAddressAndDomain(t *testing.T) {
 		t.Errorf("%d rows, want %d", len(r.Rows), len(m.Messages))
 	}
 }
+
+func TestCountNeedsGroupBy(t *testing.T) {
+	for sql, ok := range map[string]bool{
+		`SELECT address, count(*) FROM mail`:                                             false,
+		`SELECT count(*), lower(m.address) FROM mail m WHERE unread`:                     false,
+		`SELECT *, count(*) FROM mail`:                                                   false,
+		`SELECT address, max(date), min(date) FROM mail`:                                 false,
+		`DELETE FROM mail WHERE sender IN (SELECT sender FROM mail HAVING count(*) > 2)`: false,
+		`SELECT address, count(*) FROM mail GROUP BY address`:                            true,
+		`SELECT address, count(*) FROM mail GROUP BY 1`:                                  true,
+		`SELECT count(*), date('now'), max(date) FROM mail`:                              true,
+		`SELECT count(*) AS address FROM mail`:                                           true,
+		`SELECT subject, max(date) FROM mail`:                                            true,
+		`SELECT address, count(*) OVER () FROM mail`:                                     true,
+		`SELECT address, (SELECT count(*) FROM mail) FROM mail`:                          true,
+		`SELECT count(DISTINCT address), sum(size) / count(*) FROM mail`:                 true,
+	} {
+		_, err := newEngine(nil).NewPlan(sql)
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", sql, err)
+		}
+	}
+	if _, err := newEngine(nil).NewPlan(`select address,count(*) FROM mail`); err == nil || !strings.Contains(err.Error(), "add GROUP BY address") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestPercentHint(t *testing.T) {
+	for where, want := range map[string]int{
+		`address = '%linkedin%'`: 1, `domain IN ('a.com', '%b.com')`: 1, `subject = 'x'`: 0,
+		`address LIKE '%linkedin%'`: 0, `date = '%'`: 0,
+	} {
+		for _, strict := range []bool{false, true} {
+			e := newEngine(nil)
+			e.Strict = strict
+			if h := plan(t, e, "SELECT id FROM mail WHERE "+where).Scans[0].Hints; len(h) != want {
+				t.Errorf("%s: hints %q", where, h)
+			}
+		}
+	}
+}
+
+func TestDoubleQuotes(t *testing.T) {
+	for sql, want := range map[string]string{
+		`SELECT id FROM mail WHERE address LIKE "%x.com"`:                             `from:"x.com"`,
+		`SELECT id FROM mail m WHERE m."subject" = "invoice"`:                         `subject:invoice`,
+		`SELECT id FROM mail WHERE date >= "2024-01-01"`:                              fmt.Sprintf("after:%d", unix("2024-01-01 00:00:00")-1),
+		`SELECT id FROM mail WHERE sender = "subject"`:                                ``, // a column
+		`SELECT id, 'invoice' AS foo FROM mail WHERE subject = "foo"`:                 ``, // an alias
+		`SELECT m.id FROM mail m, json_each('[1]') WHERE m.subject = "value"`:         ``, // may be a column
+		`WITH c(foo) AS (SELECT 'scan') SELECT id FROM mail, c WHERE subject = "foo"`: ``,
+	} {
+		e := newEngine(small())
+		if got := plan(t, e, sql).Scans[0].Search; got != want {
+			t.Errorf("%s: got %q, want %q", sql, got, want)
+		}
+		strict := newEngine(small())
+		strict.Strict = true
+		if got, want := ids(query(t, e, sql)), ids(query(t, strict, sql)); got != want {
+			t.Errorf("%s: got %q, strict %q", sql, got, want)
+		}
+	}
+}

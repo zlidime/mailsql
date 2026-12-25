@@ -104,6 +104,12 @@ Known exception: Gmail matches words, not substrings. `'%invoice%'` can miss
 
 Also:
 - Quote multi-word and special-character values, so a pattern cannot inject Gmail operators.
+- Refuse a column next to an aggregate without `GROUP BY` (`SELECT address, count(*) FROM
+  mail`). SQLite would show the address of one mail on a row that stands for all of them.
+  Allowed with a single `min` or `max`, where SQLite takes the column from that mail.
+- `%` in a value compared with `=` or `IN` gives a hint to use `LIKE`. It still runs.
+- `"text"` in double quotes is text if nothing has that name, as in SQLite. If the query has
+  other sources than `mail`, leave it to SQLite.
 - SQLite `LIKE` ignores case only for ASCII. Handle č, ć, š, ž, đ and Cyrillic.
 - `messages.list` leaves out Spam and Trash by default. Keep that.
 

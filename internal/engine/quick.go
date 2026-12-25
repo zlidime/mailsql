@@ -91,7 +91,7 @@ func conjuncts(e ast.Expr) []ast.Expr {
 // exactAtGmail reports whether Gmail can decide c alone, give or take the
 // second by which date searches are widened.
 func (e *Engine) exactAtGmail(p *Plan, db *sql.DB, name string, c ast.Expr) bool {
-	t := &translator{src: p.src, name: name, loc: e.loc(), eval: evalIn(db),
+	t := &translator{src: p.src, name: name, quoted: p.quoted, loc: e.loc(), eval: evalIn(db),
 		runFirst: func(*ast.SelectStmt) bool { return false }}
 	ok := c.End()-c.Pos() >= 3
 	ast.Walk(c, func(n ast.Node) bool {

@@ -45,6 +45,9 @@ func Describe(w io.Writer, s engine.Scan) {
 	for _, c := range s.Local {
 		fmt.Fprintln(w, "  checked locally:", OneLine(c))
 	}
+	for _, h := range s.Hints {
+		fmt.Fprintln(w, "  Hint:", OneLine(h))
+	}
 	for _, c := range s.Words {
 		fmt.Fprintf(w, "  Warning: Gmail matches whole words, so this can miss mails: %s (--strict avoids it)\n", OneLine(c))
 	}
