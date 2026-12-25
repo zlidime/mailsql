@@ -325,6 +325,20 @@ func checkGroups(q *ast.SelectQuery) error {
 				for _, a := range n.Args { // not the name, which may be date
 					look(a, shown)
 				}
+				for _, o := range n.OrderBy {
+					look(o, shown)
+				}
+				if n.Filter != nil {
+					look(n.Filter, shown)
+				}
+				if n.Over != nil {
+					for _, p := range n.Over.Partition {
+						look(p, shown)
+					}
+					for _, o := range n.Over.OrderBy {
+						look(o, shown)
+					}
+				}
 				return false
 			case *ast.Star:
 				if shown && bare == "" {

@@ -68,7 +68,7 @@ func (e *Engine) quickPlan(p *Plan, db *sql.DB) *Plan {
 // simple returns the query of a SELECT from mail alone, or nil.
 func (p *Plan) simple() *ast.SelectQuery {
 	s, ok := p.stmt.(*ast.SelectStmt)
-	if !ok || len(s.Cores) != 1 {
+	if !ok || s.With != nil || len(s.Cores) != 1 {
 		return nil
 	}
 	q, ok := s.Cores[0].(*ast.SelectQuery)
@@ -190,11 +190,18 @@ func (s *session) sortBySender(ctx context.Context, search string, ids, cached [
 		for _, id := range ids {
 			delete(unknown, id)
 		}
+		seen := make(map[string]bool, len(msgs))
 		for _, m := range msgs {
+			seen[m.ID] = true
 			s.msgs[m.ID] = m
 			from[m.ID], _ = addressOf(m.Sender)
 			if !cached {
 				s.read[m.ID] = true
+			}
+		}
+		for _, id := range ids {
+			if !seen[id] {
+				delete(from, id) // gone in the meantime
 			}
 		}
 		return nil
@@ -211,7 +218,9 @@ func (s *session) sortBySender(ctx context.Context, search string, ids, cached [
 		for _, a := range addresses {
 			if !listed[a] {
 				listed[a] = true
-				todo = append(todo, a)
+				if contains("address", a) != nil {
+					todo = append(todo, a)
+				}
 			}
 		}
 		found, err := s.listSenders(ctx, search, todo)
@@ -414,6 +423,8 @@ func (e *Engine) Check(ctx context.Context, r *Result, ids []string) (*Result, [
 	}
 	out := *r
 	out.Mails = s.msgs
+	out.Read = r.Read + len(s.read)
+	out.Cached = r.Cached + (len(s.msgs) - len(r.Mails) - len(s.read))
 	out.checked = maps.Clone(r.checked)
 	if out.checked == nil {
 		out.checked = map[string]bool{}

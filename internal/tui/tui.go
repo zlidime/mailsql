@@ -506,10 +506,12 @@ func (m *model) handle(msg tea.Msg) {
 	switch msg := msg.(type) {
 	case scanMsg:
 		m.search = append(m.search, text.Search(engine.Scan(msg)))
-		if len(msg.Words) > 0 {
+		switch {
+		case len(msg.Words) > 0 && len(msg.Hints) > 0:
+			m.warning = text.OneLine(msg.Hints[0]) + "; LIKE can miss mails (--strict avoids it)"
+		case len(msg.Words) > 0:
 			m.warning = "Gmail matches whole words, so LIKE can miss mails (--strict avoids it)"
-		}
-		if len(msg.Hints) > 0 {
+		case len(msg.Hints) > 0:
 			m.warning = text.OneLine(msg.Hints[0])
 		}
 	case fetchMsg:

@@ -92,11 +92,14 @@ network nor credentials.
 - `Mailbox.List` is called from several goroutines at once (`listSenders`). The other methods
   are not.
 - In an approximate result most of `Result.Mails` is missing. Call `Engine.Check` before you
-  show or trash mails behind a row.
+  show or trash mails behind a row. `simple()` rejects `WITH` CTEs because `Check` runs only
+  `SELECT id, address FROM ...`, and `sortBySender` skips addresses where
+  `contains("address", a) == nil` (no word runes) so it cannot list the whole mailbox.
 - `check` in `plan.go` walks the whole statement, and `ast.Walk` goes on to the next node after
   a problem. Keep the first error, or a later check overwrites it.
 - `ast.Walk` also visits the name of a function and an alias as an `*ast.Ident`. `date('now')`
-  looks like the column `date` if you do not skip the name. See `checkGroups`.
+  looks like the column `date` if you do not skip the name. `checkGroups` skips the name and
+  walks `Args`, `OrderBy`, `Filter` and `Over` on non-aggregate calls.
 - A name in double quotes is a column, an alias or text. Only `quotedText` decides that.
 - In the TUI, marks stay when the user goes back, so D can cover mails of several lists.
 - Set `Exact` in tests that compare a search with reading everything.

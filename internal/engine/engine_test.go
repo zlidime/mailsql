@@ -698,6 +698,7 @@ func TestCountNeedsGroupBy(t *testing.T) {
 		`SELECT address, count(*) FROM mail`:                                             false,
 		`SELECT count(*), lower(m.address) FROM mail m WHERE unread`:                     false,
 		`SELECT *, count(*) FROM mail`:                                                   false,
+		`SELECT count(*) OVER (PARTITION BY address), count(*) FROM mail`:                false,
 		`SELECT address, max(date), min(date) FROM mail`:                                 false,
 		`DELETE FROM mail WHERE sender IN (SELECT sender FROM mail HAVING count(*) > 2)`: false,
 		`SELECT address, count(*) FROM mail GROUP BY address`:                            true,

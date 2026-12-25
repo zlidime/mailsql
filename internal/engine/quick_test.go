@@ -81,6 +81,7 @@ func TestNotQuick(t *testing.T) {
 		`SELECT a.address FROM mail a JOIN mail b ON a.id = b.id`,
 		`SELECT address FROM mail WHERE unread UNION ALL SELECT address FROM mail WHERE NOT unread`,
 		`SELECT address, count(*) FROM mail WHERE address IN (SELECT address FROM mail WHERE unread) GROUP BY 1`,
+		`WITH c(x) AS (SELECT 'jobs@big.example') SELECT address, count(*) FROM mail WHERE address = (SELECT x FROM c) GROUP BY 1`,
 	} {
 		if r := query(t, newEngine(big()), sql); r.Approximate {
 			t.Errorf("%s: approximate", sql)
@@ -172,6 +173,9 @@ func TestCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if c.Read <= r.Read || c.Cached != r.Cached {
+		t.Errorf("Read/Cached not updated after Check: before (%d, %d), after (%d, %d)", r.Read, r.Cached, c.Read, c.Cached)
+	}
 	var want []string
 	for _, x := range box.Messages {
 		if x.From == "News <news@big.example>" && x.Date.Before(time.Date(2024, 7, 31, 22, 0, 0, 0, time.UTC)) {
@@ -200,5 +204,55 @@ func TestCheck(t *testing.T) {
 	cancel()
 	if _, err := e.Select(stopped, plan(t, e, sql)); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v, want cancelled", err)
+	}
+}
+
+// Gmail cannot search for an address without letters or digits. Without a search
+// for it, all mails would be listed, and unknown ones counted for that address.
+// It has to be in the cache for that: then it is known before the small senders.
+func TestQuickPunctuationAddress(t *testing.T) {
+	box := func() *fake.Mailbox {
+		m := big()
+		for i := range 40 {
+			m.Messages = append(m.Messages, fake.Message{ID: fmt.Sprintf("p%d-3", i), From: "!@!",
+				Date: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)})
+		}
+		return m
+	}
+	const sql = `SELECT address, count(*) FROM mail GROUP BY 1 ORDER BY 2 DESC, 1`
+	r := query(t, newEngine(halfCached{box()}), sql)
+	exact := newEngine(box())
+	exact.Exact = true
+	if x := query(t, exact, sql); !r.Approximate || !reflect.DeepEqual(r.Rows, x.Rows) {
+		t.Errorf("got %.300v, want %.300v", r.Rows, x.Rows)
+	}
+}
+
+// A mail that disappears before its spot check must not stay under a guessed sender.
+type vanishOnSpot struct {
+	*fake.Mailbox
+	vanished string
+}
+
+func (v *vanishOnSpot) Fetch(ctx context.Context, ids []string, body bool) ([]engine.Message, error) {
+	// Only drop the mail during the spot check (when it is fetched alone after
+	// other fetches have already happened).
+	if v.vanished == "" && len(v.Fetched) >= 20 && len(ids) > 0 {
+		v.vanished = ids[0]
+		v.Messages = slices.DeleteFunc(v.Messages, func(m fake.Message) bool { return m.ID == v.vanished })
+	}
+	return v.Mailbox.Fetch(ctx, ids, body)
+}
+
+func TestQuickVanishedOnSpotCheck(t *testing.T) {
+	v := &vanishOnSpot{Mailbox: big()}
+	r := query(t, newEngine(v), `SELECT id FROM mail WHERE address = 'jobs@big.example'`)
+	if v.vanished == "" {
+		t.Fatal("spot check never triggered")
+	}
+	for _, row := range r.Rows {
+		if row[0] == v.vanished {
+			t.Errorf("kept vanished mail %s", v.vanished)
+		}
 	}
 }

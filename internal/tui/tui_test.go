@@ -350,4 +350,6 @@ func TestMistakes(t *testing.T) {
 	a.shows("add GROUP BY address")
 	a.query(`SELECT address FROM mail WHERE address = '%deals%'`)
 	a.shows("0 rows.", "% only works with LIKE: address LIKE '%deals%'")
+	a.query(`SELECT address FROM mail WHERE address = '%deals%' AND subject LIKE '%off%'`)
+	a.shows("% only works with LIKE", "LIKE can miss mails")
 }
