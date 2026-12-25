@@ -1,13 +1,16 @@
-// Package gmail is the live mailbox. For now it can only read: it asks Google
-// for read-only access, and its HTTP client sends nothing but GET requests.
+// Package gmail is the live mailbox. It can read mail and move it to Trash.
 //
-// It must never get code that sends mail.
+// It must never get code that sends mail. The access it asks Google for would
+// allow that, so its HTTP client refuses every request but those two kinds.
 package gmail
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -26,6 +29,8 @@ const (
 	user    = "me"
 	workers = 10 // concurrent requests; Gmail also limits those
 	tries   = 8  // with doubling waits, long enough for a new quota minute
+
+	trashBatch = 1000 // the most batchModify takes
 )
 
 // Client implements engine.Mailbox. It is not for use by several goroutines.
@@ -43,7 +48,7 @@ type Client struct {
 
 func newClient(ctx context.Context, hc *http.Client, opts ...option.ClientOption) (*Client, error) {
 	guarded := *hc
-	guarded.Transport = readOnly{hc.Transport}
+	guarded.Transport = guard{hc.Transport}
 	svc, err := api.NewService(ctx, append(opts, option.WithHTTPClient(&guarded))...)
 	if err != nil {
 		return nil, err
@@ -51,17 +56,45 @@ func newClient(ctx context.Context, hc *http.Client, opts ...option.ClientOption
 	return &Client{svc: svc, sleep: sleep, limit: limiter{max: engine.UnitsPerMinute, sleep: sleep}}, nil
 }
 
-// readOnly refuses any request that could change something.
-type readOnly struct{ next http.RoundTripper }
+// guard refuses any request that does more than read or move mail to Trash.
+type guard struct{ next http.RoundTripper }
 
-func (t readOnly) RoundTrip(r *http.Request) (*http.Response, error) {
+func (t guard) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Method != http.MethodGet {
-		return nil, fmt.Errorf("refusing %s %s: read-only", r.Method, r.URL.Path)
+		body, err := trashRequest(r)
+		if err != nil {
+			return nil, fmt.Errorf("refusing %s %s: %w", r.Method, r.URL.Path, err)
+		}
+		r = r.Clone(r.Context())
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
 	}
 	if t.next == nil {
 		return http.DefaultTransport.RoundTrip(r)
 	}
 	return t.next.RoundTrip(r)
+}
+
+// trashRequest returns the body of r if all it does is add the label TRASH.
+func trashRequest(r *http.Request) ([]byte, error) {
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
+	if r.Method != http.MethodPost || r.URL.Path != "/gmail/v1/users/"+user+"/messages/batchModify" || r.Body == nil {
+		return nil, errors.New("mailsql only reads mail and moves it to Trash")
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	var what map[string][]string
+	if err := json.Unmarshal(body, &what); err != nil {
+		return nil, err
+	}
+	if len(what) != 2 || len(what["ids"]) == 0 || !slices.Equal(what["addLabelIds"], []string{"TRASH"}) {
+		return nil, errors.New("it does something else than move mail to Trash")
+	}
+	return body, nil
 }
 
 func (c *Client) List(ctx context.Context, search string, limit int) (ids []string, more bool, err error) {
@@ -244,9 +277,23 @@ func (c *Client) get(ctx context.Context, id string, body bool) (*engine.Message
 	return &m, err
 }
 
-// Trash is not possible with read-only access.
-func (c *Client) Trash(context.Context, []string) error {
-	return errors.New("moving live mail to Trash is not built yet")
+// Trash moves exactly these messages to Trash. Repeating a request does no
+// harm, so it is safe to try again when Gmail is busy.
+func (c *Client) Trash(ctx context.Context, ids []string) error {
+	c.stale = true
+	done := 0
+	for batch := range slices.Chunk(ids, trashBatch) {
+		_, err := do(ctx, c, engine.TrashUnits, func() (struct{}, error) {
+			return struct{}{}, c.svc.Users.Messages.BatchModify(user, &api.BatchModifyMessagesRequest{
+				Ids: batch, AddLabelIds: []string{"TRASH"}}).Context(ctx).Do()
+		})
+		if err != nil {
+			return fmt.Errorf("moving mail to Trash: Gmail confirmed %d of %d, so look in Trash for the rest: %w",
+				done, len(ids), err)
+		}
+		done += len(batch)
+	}
+	return nil
 }
 
 func (c *Client) labelNames(ctx context.Context) (map[string]string, error) {

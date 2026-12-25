@@ -8,8 +8,23 @@ go build ./cmd/mailsql
 ./mailsql --demo "SELECT address, count(*) FROM mail GROUP BY address ORDER BY 2 DESC"
 ```
 
-Without `--demo` it uses your Gmail. For now it can only read: `DELETE` works with
-`--demo` only.
+Without `--demo` it uses your Gmail.
+
+## Deleting
+
+```sh
+./mailsql "DELETE FROM mail WHERE domain = 'shop.example' AND date < '2024-01-01'"
+```
+
+`DELETE` moves mail to Trash, where Gmail keeps it for 30 days. It never deletes for good.
+It first shows how many mails match and the newest five, and moves them only if you type `y`.
+In the full-screen interface, mark mails or groups with Space and press D.
+
+- It refuses to move more than 500 mails at once. Change that with `--max-delete`.
+- It needs a `WHERE`, and it refuses if `--max-scan` cut the search short.
+- If a subquery searches for text with `LIKE`, it needs `--strict`. Gmail could miss a mail
+  there, and the wrong mails would then be picked.
+- To get mails back, open Trash in Gmail, select them and move them to the inbox.
 
 ## Columns
 
@@ -39,9 +54,12 @@ You need your own Google Cloud project. It is free.
    sign in. Use the address from step 4. Google warns that it has not verified the app. It
    is your own app, so continue (this may be under Advanced).
 
-mailsql asks for read-only access (`gmail.readonly`). The sign-in is kept in `token.json`
-next to the credentials, and only you can read either file. To use another account,
-delete `token.json`. To withdraw access, go to <https://myaccount.google.com/connections>.
+mailsql asks for the access `gmail.modify`, the least that allows moving mail to Trash.
+Google's page says that this includes sending mail. mailsql has no code for that, and
+refuses any request to Gmail other than reading and moving to Trash. The sign-in is kept in
+`token.json` next to the credentials, and only you can read either file. To use another
+account, delete `token.json`. To withdraw access, go to
+<https://myaccount.google.com/connections>.
 
 ## Speed
 

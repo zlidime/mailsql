@@ -204,13 +204,85 @@ func TestFetchStops(t *testing.T) {
 	}
 }
 
-func TestReadOnly(t *testing.T) {
-	c, _ := connect(t, func(w http.ResponseWriter, r *http.Request) { t.Errorf("sent %s %s", r.Method, r.URL) })
-	if _, err := c.svc.Users.Messages.Trash(user, "1").Do(); err == nil {
-		t.Error("Trash went through")
+// The access mailsql has would allow all of this.
+func TestGuard(t *testing.T) {
+	sent := 0
+	c, _ := connect(t, func(w http.ResponseWriter, r *http.Request) { sent++ })
+	u := c.svc.Users
+	one := []string{"1"}
+	mail := &api.Message{Raw: "x"}
+	modify := func(m api.BatchModifyMessagesRequest) func() error {
+		return func() error { return u.Messages.BatchModify(user, &m).Do() }
 	}
-	if err := c.Trash(bg, []string{"1"}); err == nil {
-		t.Error("Trash went through")
+	for name, call := range map[string]func() error{
+		"send":       func() error { _, err := u.Messages.Send(user, mail).Do(); return err },
+		"upload":     func() error { _, err := u.Messages.Send(user, mail).Media(strings.NewReader("x")).Do(); return err },
+		"draft":      func() error { _, err := u.Drafts.Create(user, &api.Draft{Message: mail}).Do(); return err },
+		"send draft": func() error { _, err := u.Drafts.Send(user, &api.Draft{Id: "1"}).Do(); return err },
+		"insert":     func() error { _, err := u.Messages.Insert(user, mail).Do(); return err },
+		"import":     func() error { _, err := u.Messages.Import(user, mail).Do(); return err },
+		"delete":     func() error { return u.Messages.Delete(user, "1").Do() },
+		"delete all": func() error { return u.Messages.BatchDelete(user, &api.BatchDeleteMessagesRequest{Ids: one}).Do() },
+		"thread":     func() error { _, err := u.Threads.Trash(user, "1").Do(); return err },
+		"modify": func() error {
+			_, err := u.Messages.Modify(user, "1", &api.ModifyMessageRequest{AddLabelIds: []string{"TRASH"}}).Do()
+			return err
+		},
+		"forward": func() error {
+			_, err := u.Settings.UpdateAutoForwarding(user, &api.AutoForwarding{Enabled: true}).Do()
+			return err
+		},
+		"filter": func() error { _, err := u.Settings.Filters.Create(user, &api.Filter{}).Do(); return err },
+		"other user": func() error {
+			return u.Messages.BatchModify("x@y", &api.BatchModifyMessagesRequest{Ids: one, AddLabelIds: []string{"TRASH"}}).Do()
+		},
+		"other label": modify(api.BatchModifyMessagesRequest{Ids: one, AddLabelIds: []string{"SPAM"}}),
+		"two labels":  modify(api.BatchModifyMessagesRequest{Ids: one, AddLabelIds: []string{"TRASH", "SPAM"}}),
+		"remove":      modify(api.BatchModifyMessagesRequest{Ids: one, AddLabelIds: []string{"TRASH"}, RemoveLabelIds: []string{"INBOX"}}),
+		"no mails":    modify(api.BatchModifyMessagesRequest{AddLabelIds: []string{"TRASH"}}),
+	} {
+		if err := call(); err == nil || !strings.Contains(err.Error(), "refusing") || sent > 0 {
+			t.Errorf("%s: %v, %d requests sent", name, err, sent)
+			sent = 0
+		}
+	}
+}
+
+func TestTrash(t *testing.T) {
+	var ids, got []string
+	for i := range 2500 {
+		ids = append(ids, strconv.Itoa(i))
+	}
+	var sizes []int
+	failAt, code := 2, 503
+	calls := 0
+	c, _ := connect(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string][]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if r.Method != "POST" || r.URL.Path != "/gmail/v1/users/me/messages/batchModify" ||
+			len(body) != 2 || !slices.Equal(body["addLabelIds"], []string{"TRASH"}) {
+			t.Errorf("%s %s %v", r.Method, r.URL, body)
+		}
+		if calls++; calls == failAt {
+			fail(w, code, "x")
+			return
+		}
+		sizes = append(sizes, len(body["ids"]))
+		got = append(got, body["ids"]...)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.Trash(bg, ids); err != nil || !slices.Equal(got, ids) || !slices.Equal(sizes, []int{1000, 1000, 500}) {
+		t.Errorf("moved %d in batches %v, %v", len(got), sizes, err)
+	}
+	calls, code, got = 0, 400, nil
+	if err := c.Trash(bg, ids); err == nil || !strings.Contains(err.Error(), "confirmed 1000 of 2500") || len(got) != 1000 {
+		t.Errorf("moved %d, %v", len(got), err)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	got = nil
+	if err := c.Trash(ctx, ids); !errors.Is(err, context.Canceled) || got != nil {
+		t.Errorf("cancelled: moved %d, %v", len(got), err)
 	}
 }
 

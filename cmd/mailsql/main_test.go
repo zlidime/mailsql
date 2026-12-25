@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -20,3 +21,24 @@ func TestDeleteAsksFirst(t *testing.T) {
 		}
 	}
 }
+
+// Ctrl+C at the question must not wait for an answer.
+func TestDeleteInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	in, _ := io.Pipe() // never answers
+	var out strings.Builder
+	err := run(ctx, []string{"--demo", "DELETE FROM mail WHERE sender LIKE '%vlada%'"}, in,
+		writer(func(p []byte) (int, error) {
+			if strings.Contains(string(p), "[y/N]") {
+				cancel()
+			}
+			return out.Write(p)
+		}), io.Discard)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(out.String(), "Nothing was moved.") {
+		t.Errorf("got %v\n%s", err, out.String())
+	}
+}
+
+type writer func([]byte) (int, error)
+
+func (w writer) Write(p []byte) (int, error) { return w(p) }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -74,6 +75,15 @@ func (a *account) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.onGet != nil && id != "messages" && strings.Contains(r.URL.Path, "/messages/") {
 		defer a.onGet(id) // after the answer is written
 	}
+	if id == "batchModify" {
+		var m api.BatchModifyMessagesRequest
+		json.NewDecoder(r.Body).Decode(&m)
+		for _, id := range m.Ids {
+			a.change(id, m.AddLabelIds, nil)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch id {
@@ -106,6 +116,9 @@ func (a *account) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "messages":
 		out := &api.ListMessagesResponse{}
 		for id, labels := range a.labels {
+			if slices.Contains(labels, "TRASH") && q.Get("includeSpamTrash") != "true" {
+				continue
+			}
 			if l := q.Get("labelIds"); l == "" || slices.Contains(labels, l) {
 				out.Messages = append(out.Messages, &api.Message{Id: id})
 			}
@@ -323,5 +336,42 @@ func TestCacheErrors(t *testing.T) {
 	}
 	if err := c.apply(bg, 0, math.MaxInt64+1, nil); err == nil || !strings.Contains(err.Error(), "overflows") {
 		t.Errorf("overflowing history ID: got %v", err)
+	}
+}
+
+// A DELETE from start to end, with a cache that must notice it.
+func TestDeleteLive(t *testing.T) {
+	a := newAccount(10)
+	e := &engine.Engine{Mailbox: program(t, a, t.TempDir()), MaxDelete: 5}
+	p, err := e.NewPlan("DELETE FROM mail WHERE id IN ('m01', 'm03')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := e.PreviewDelete(bg, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.change("m05", []string{"Label_1"}, nil) // not part of it, whatever happens now
+	if err := e.Trash(bg, pr); err != nil {
+		t.Fatal(err)
+	}
+	for id, labels := range a.labels {
+		if slices.Contains(labels, "TRASH") != (id == "m01" || id == "m03") {
+			t.Errorf("%s: %v", id, labels)
+		}
+	}
+	q, err := e.NewPlan("SELECT id FROM mail WHERE labels NOT LIKE '%TRASH%'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.Select(bg, q)
+	if err != nil || len(r.Rows) != 8 || r.Cached != 8 {
+		t.Errorf("got %+v, %v", r, err)
+	}
+	if p, err = e.NewPlan("DELETE FROM mail WHERE unread"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.PreviewDelete(bg, p); err == nil {
+		t.Error("went over MaxDelete")
 	}
 }

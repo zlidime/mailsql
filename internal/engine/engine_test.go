@@ -525,19 +525,21 @@ func TestBehind(t *testing.T) {
 	}
 }
 
-func TestReadOnly(t *testing.T) {
+// What a subquery misses can make a DELETE take too much.
+func TestDeleteWithTextInSubquery(t *testing.T) {
+	const where = ` FROM mail WHERE sender NOT IN (SELECT sender FROM mail WHERE body LIKE '%invoice%')`
 	e := newEngine(small())
-	e.ReadOnly = true
-	if _, err := e.NewPlan(`DELETE FROM mail WHERE unread`); err == nil {
-		t.Error("accepted a DELETE")
+	if _, err := e.NewPlan("DELETE" + where); err == nil || !strings.Contains(err.Error(), "--strict") {
+		t.Errorf("got %v", err)
 	}
-	plan(t, e, `EXPLAIN DELETE FROM mail WHERE unread`)
-	r := query(t, e, `SELECT id FROM mail`)
-	if _, err := e.PreviewIDs(r, []string{"1"}); err == nil {
-		t.Error("accepted deleting a picked mail")
-	}
-	if err := e.Trash(context.Background(), &engine.Preview{IDs: []string{"1"}}); err == nil {
-		t.Error("Trash ignored ReadOnly")
+	plan(t, e, "SELECT id"+where)
+	plan(t, e, "EXPLAIN DELETE"+where)
+	plan(t, e, `DELETE FROM mail WHERE body LIKE '%invoice%'`)
+	plan(t, e, `DELETE FROM mail WHERE body LIKE '%x%' AND sender IN (SELECT sender FROM mail WHERE unread)`)
+	e.Strict = true
+	pr, err := e.PreviewDelete(context.Background(), plan(t, e, "DELETE"+where))
+	if err != nil || !slices.Equal(pr.IDs, []string{"3"}) {
+		t.Errorf("got %+v, %v", pr, err)
 	}
 }
 

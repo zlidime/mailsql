@@ -16,10 +16,10 @@ DELETE FROM mail WHERE sender IN (
 
 ## Status
 
-Build steps 1 to 4 are done: engine, fake mailbox, CLI, TUI and the read-only live client
-with a cache.
+All build steps are done: engine, fake mailbox, CLI, TUI, the live client with a cache, and
+`DELETE` on live mail.
 AGENTS.md lists what has been checked on a real account and what comes next.
-Next: `DELETE` on live mail.
+Next: try `DELETE` on a few real mails that the user picks.
 
 ## Decided
 
@@ -115,13 +115,14 @@ Also:
 - Freeze the message IDs at preview. Trash exactly those, never a re-run of the query.
 - Refuse if a scan was cut short by a limit, because counts and `HAVING` would be wrong.
 - Cap messages per statement (default 500, configurable).
-- Use `batchModify` (up to 1,000 IDs) to add the `TRASH` label. Confirm that this works
-  against current docs. Otherwise use `messages.trash` per message.
-- Step 4 uses `gmail.readonly`, and the HTTP client refuses anything but GET. `DELETE` is
-  refused before it scans. Step 5 needs `gmail.modify`, which means signing in again (the
-  token file records its scope).
-- For step 5 request only the `gmail.modify` scope. Google grants sending with it too, so the
-  no-send rule has to be kept in the code.
+- Refuse if a subquery has a text condition that Gmail could miss mails for, unless
+  `--strict`: with `NOT IN` or `HAVING` too few mails there can mean too many deleted.
+- `batchModify` (up to 1,000 IDs) adds the `TRASH` label. Google's docs say `TRASH` can be
+  applied by hand (checked in December 2026).
+- Request only the `gmail.modify` scope. Google grants sending with it too, so the HTTP client
+  (`guard` in `internal/gmail/client.go`) refuses everything but GET and a `batchModify` that
+  only adds `TRASH`. Never widen it for sending.
+- The token file records its scope, so a change of scope leads to a new sign-in.
 
 ## Auth
 

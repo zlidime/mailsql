@@ -8,7 +8,8 @@ that there is only one version. [README.md](README.md) is for users.
 
 ## Rules that must not be broken
 
-- Never add code that sends mail: no send, reply, forward or draft.
+- Never add code that sends mail: no send, reply, forward or draft. The access mailsql has
+  would allow it, so never loosen `guard` in `client.go`. `TestGuard` checks it.
 - `DELETE` only moves mail to Trash, after a preview and a "yes" from the user. Trash exactly
   the previewed IDs.
 - A Gmail search may return too much, never too little.
@@ -45,7 +46,7 @@ network nor credentials.
 | `internal/engine/like.go` | `LIKE` that ignores case for all letters |
 | `internal/engine/engine.go` | runs a plan: list, fetch, load into SQLite, query; delete preview |
 | `internal/gmail/auth.go` | sign-in and token file |
-| `internal/gmail/client.go` | API calls, quota limiter, retries, read-only guard |
+| `internal/gmail/client.go` | API calls, quota limiter, retries, and the guard against sending |
 | `internal/gmail/message.go` | headers, addresses, body text |
 | `internal/gmail/cache.go` | SQLite cache and label sync |
 | `internal/fake/` | fake mailbox that searches by whole words, and the demo data |
@@ -80,7 +81,7 @@ network nor credentials.
 
 ## State on 2026-12-25
 
-Build steps 1 to 4 of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
+All build steps of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
 `go test -race ./internal/gmail ./internal/tui` pass.
 
 Checked on a real Gmail account:
@@ -88,11 +89,12 @@ Checked on a real Gmail account:
 - `EXPLAIN`, `unread`, `date >=`, grouping.
 - `sender LIKE` for a whole word: same count with and without `--strict`.
 - `sender IN (SELECT ...)` with 10 senders.
+- `domain =`: same count as grouping by `domain`.
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
 - `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
-- `address` and `domain` in a search, above all that `from:` finds every mail of a domain.
+- `DELETE`, and the new sign-in for it.
 - Queries in the TUI (it opens).
 - Label changes and an expired change log. Only tested against a stand-in server.
 
@@ -100,16 +102,9 @@ Not checked on a real account yet:
 
 Ask the user before starting.
 
-1. Build step 5, `DELETE` on live mail:
-   - Check in the current docs that `batchModify` may add `TRASH`. If not, use
-     `messages.trash`.
-   - Change the scope in `auth.go` to `gmail.modify`. The saved token then no longer
-     matches, which leads to a new sign-in. Update the sign-in text, which says "read-only".
-   - Replace the read-only guard in `client.go` with one that allows GET and the one trash
-     call, and nothing else. Test that sending is refused.
-   - Turn off `ReadOnly` in `cmd/mailsql/main.go` and write `Client.Trash`.
-   - Update README.md, which says that live `DELETE` does not work.
-   - Try it first on a few mails that the user picks.
+1. Try `DELETE` on two or three real mails that the user picks, from the CLI and then with D
+   in the TUI. Check in Gmail that exactly those are in Trash.
+2. Try the searches listed above as not checked.
 
 ## Handing over
 

@@ -22,7 +22,9 @@ import (
 	api "google.golang.org/api/gmail/v1"
 )
 
-const scope = api.GmailReadonlyScope
+// scope is the least that allows moving mail to Trash. It would also allow
+// sending, which guard refuses.
+const scope = api.GmailModifyScope
 
 const (
 	credentialsFile = "credentials.json"
@@ -57,7 +59,7 @@ func Open(ctx context.Context, dir, cacheDir string, out io.Writer) (*Client, er
 		return nil, err
 	}
 	// Refreshing uses POST, so the token source must not go through the
-	// read-only client. It does not: only the requests it signs do.
+	// guarded client. It does not: only the requests it signs do.
 	c, err := newClient(ctx, conf.Client(ctx, tok))
 	if err != nil || cacheDir == "" {
 		return c, err
@@ -106,6 +108,8 @@ func session(ctx context.Context, conf *oauth2.Config, path string, out io.Write
 				return nil, fmt.Errorf("signing in to Gmail: %w", err)
 			}
 			fmt.Fprintln(out, "The Gmail sign-in has expired or was withdrawn.")
+		} else if saved.Token != nil {
+			fmt.Fprintln(out, "mailsql needs a new sign-in, because it can now move mail to Trash.")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -180,7 +184,8 @@ func signIn(ctx context.Context, conf *oauth2.Config, out io.Writer, browse func
 	}()
 
 	url := c.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce, oauth2.S256ChallengeOption(verifier))
-	fmt.Fprintf(out, "Sign in to Gmail in your browser. mailsql asks for read-only access.\nIf no browser opens, go to:\n\n%s\n\n", url)
+	fmt.Fprintf(out, "Sign in to Gmail in your browser. Google will list more than mailsql does, such as\n"+
+		"sending mail: mailsql only reads mail and moves it to Trash.\nIf no browser opens, go to:\n\n%s\n\n", url)
 	browse(url) // if this fails, the address above still works
 
 	var a answer

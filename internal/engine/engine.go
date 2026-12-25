@@ -31,9 +31,6 @@ type Engine struct {
 
 	// OnFetch, if set, reports how reading the messages found is going.
 	OnFetch func(Progress)
-
-	// ReadOnly refuses every DELETE. EXPLAIN DELETE still works.
-	ReadOnly bool
 }
 
 // Progress is how far reading messages has come.
@@ -264,12 +261,7 @@ func (e *Engine) PreviewIDs(r *Result, ids []string) (*Preview, error) {
 	return pr, nil
 }
 
-var errReadOnly = errors.New("deleting is not possible yet: mailsql only has read access to Gmail")
-
 func (e *Engine) allowDelete(n int, incomplete bool) error {
-	if e.ReadOnly {
-		return errReadOnly
-	}
 	if incomplete {
 		return fmt.Errorf("refusing to delete: a scan stopped at the limit of %d messages, "+
 			"so the result could be wrong", e.MaxScan)

@@ -66,7 +66,6 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	if *demo {
 		e.Mailbox = fake.Demo()
 	} else {
-		e.ReadOnly = true
 		if fs.NArg() == 1 { // a mistake in the SQL should not need a sign-in to show
 			if _, err := e.NewPlan(fs.Arg(0)); err != nil {
 				return err
@@ -166,8 +165,9 @@ func remove(ctx context.Context, e *engine.Engine, p *engine.Plan, width int, in
 	fmt.Fprint(out, "\n\n")
 	table(out, []string{"date", "sender", "subject"}, pr.Rows[:min(sample, len(pr.Rows))], width)
 	fmt.Fprintf(out, "\nMove %s to Trash? [y/N] ", n)
-	answer, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && err != io.EOF {
+	answer, err := ask(ctx, in)
+	if err != nil {
+		fmt.Fprintln(out, "\nNothing was moved.")
 		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(answer)) {
@@ -181,6 +181,26 @@ func remove(ctx context.Context, e *engine.Engine, p *engine.Plan, width int, in
 	}
 	fmt.Fprintf(out, "Moved %s to Trash.\n", n)
 	return nil
+}
+
+// ask reads one line, unless the user presses Ctrl+C first.
+func ask(ctx context.Context, in io.Reader) (string, error) {
+	var line string
+	var err error
+	done := make(chan struct{})
+	go func() {
+		line, err = bufio.NewReader(in).ReadString('\n')
+		close(done)
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-done:
+	}
+	if err == io.EOF {
+		err = nil
+	}
+	return line, err
 }
 
 func table(out io.Writer, columns []string, rows [][]any, width int) {

@@ -48,6 +48,7 @@ const (
 	GetUnits        = 20
 	GetBodyUnits    = 60
 	AttachmentUnits = 20
+	TrashUnits      = 50 // for up to 1,000 messages
 )
 
 // ReadTime estimates how long Gmail's quota makes it take to read this many

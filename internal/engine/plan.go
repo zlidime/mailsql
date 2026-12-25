@@ -77,9 +77,6 @@ func (e *Engine) NewPlan(sql string) (*Plan, error) {
 		if s.Returning != nil {
 			return nil, errors.New("DELETE ... RETURNING is not supported")
 		}
-		if e.ReadOnly && !p.Explain {
-			return nil, errReadOnly
-		}
 	default:
 		return nil, errors.New("only SELECT, DELETE and EXPLAIN are supported")
 	}
@@ -113,6 +110,16 @@ func (e *Engine) NewPlan(sql string) (*Plan, error) {
 		return true
 	})
 	p.Scans = e.scans(p, db, nil)
+	if p.Delete && !p.Explain {
+		// A mail that the DELETE itself misses is only left alone. One that a
+		// subquery misses can make NOT IN or HAVING pick mails it should not.
+		for _, s := range p.Scans[1:] {
+			if len(s.Words) > 0 {
+				return nil, fmt.Errorf("refusing DELETE: Gmail can miss mails for %s in a subquery, "+
+					"and then the wrong mails could be deleted; use --strict", s.Words[0])
+			}
+		}
+	}
 	return p, nil
 }
 
