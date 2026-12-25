@@ -112,7 +112,7 @@ network nor credentials.
 ## State on 2026-12-25
 
 All build steps of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
-`go test -race` pass. Everything is in local commits; there is no remote.
+`go test -race` pass. The remote `origin` is a private GitHub repository. Keep it private.
 
 Checked on a real Gmail account:
 - Sign-in with an app in "Testing" status, also the new one for `gmail.modify`.
