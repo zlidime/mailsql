@@ -527,16 +527,26 @@ func TestBehind(t *testing.T) {
 
 // What a subquery misses can make a DELETE take too much.
 func TestDeleteWithTextInSubquery(t *testing.T) {
-	const where = ` FROM mail WHERE sender NOT IN (SELECT sender FROM mail WHERE body LIKE '%invoice%')`
 	e := newEngine(small())
-	if _, err := e.NewPlan("DELETE" + where); err == nil || !strings.Contains(err.Error(), "--strict") {
-		t.Errorf("got %v", err)
+	for _, sub := range []string{
+		`body LIKE '%invoice%'`,
+		`subject = 'invoice'`,
+		`body = 'see invoice'`,
+		`domain = 'x.com'`,
+		`address IN ('ana@x.com', 'bo@x.com')`,
+	} {
+		where := ` FROM mail WHERE sender NOT IN (SELECT sender FROM mail WHERE ` + sub + `)`
+		if _, err := e.NewPlan("DELETE" + where); err == nil || !strings.Contains(err.Error(), "--strict") {
+			t.Errorf("%s: got %v", sub, err)
+		}
+		plan(t, e, "SELECT id"+where)
+		plan(t, e, "EXPLAIN DELETE"+where)
 	}
-	plan(t, e, "SELECT id"+where)
-	plan(t, e, "EXPLAIN DELETE"+where)
 	plan(t, e, `DELETE FROM mail WHERE body LIKE '%invoice%'`)
 	plan(t, e, `DELETE FROM mail WHERE body LIKE '%x%' AND sender IN (SELECT sender FROM mail WHERE unread)`)
+	plan(t, e, `DELETE FROM mail WHERE sender NOT IN (SELECT sender FROM mail WHERE subject = 'invoice' OR size > 5)`)
 	e.Strict = true
+	const where = ` FROM mail WHERE sender NOT IN (SELECT sender FROM mail WHERE body LIKE '%invoice%')`
 	pr, err := e.PreviewDelete(context.Background(), plan(t, e, "DELETE"+where))
 	if err != nil || !slices.Equal(pr.IDs, []string{"3"}) {
 		t.Errorf("got %+v, %v", pr, err)
@@ -646,6 +656,9 @@ func TestAddressAndDomain(t *testing.T) {
 		"Ana <a@x.com>, Bo <bo@mail.z.com>": {"bo@mail.z.com", "mail.z.com"},
 		"Ana<c@x.com>":                      {"c@x.com", "x.com"},
 		"no address":                        {"", ""},
+		"Team @example":                     {"", ""},
+		"Foo @work <noemail>":               {"", ""},
+		"@x.com":                            {"", ""},
 		"broken@":                           {"", ""},
 		"":                                  {"", ""},
 	}

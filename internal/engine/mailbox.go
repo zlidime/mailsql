@@ -66,7 +66,7 @@ func addressOf(sender string) (address, domain string) {
 		return unicode.IsSpace(r) || strings.ContainsRune(`<>()",;`, r)
 	})
 	for _, p := range slices.Backward(parts) { // a name can contain an @ too
-		if i := strings.LastIndexByte(p, '@'); i >= 0 && i < len(p)-1 {
+		if i := strings.LastIndexByte(p, '@'); i > 0 && i < len(p)-1 {
 			p = strings.ToLower(p)
 			return p, p[strings.LastIndexByte(p, '@')+1:]
 		}

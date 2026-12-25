@@ -67,6 +67,34 @@ func (s *search) String() string {
 	return s.render(true)
 }
 
+// firstText returns the first text term in s (anything other than exact flags
+// and dates), or "".
+func (s *search) firstText() string {
+	if s == nil || s == nothing {
+		return ""
+	}
+	if s.kids != nil {
+		for _, k := range s.kids {
+			if t := k.firstText(); t != "" {
+				return t
+			}
+		}
+		return ""
+	}
+	if s.text {
+		return s.term
+	}
+	for _, exact := range []string{"is:unread", "-is:unread", "has:attachment", "-has:attachment"} {
+		if s.term == exact {
+			return ""
+		}
+	}
+	if strings.HasPrefix(s.term, "after:") || strings.HasPrefix(s.term, "before:") {
+		return ""
+	}
+	return s.term
+}
+
 func (s *search) render(top bool) string {
 	if s.kids == nil {
 		return s.term

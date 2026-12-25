@@ -20,7 +20,8 @@ type Scan struct {
 	Local   []string // conditions not sent, only checked by SQLite
 	Later   []string // sender, address or domain IN (SELECT ...): narrows Search once that has run
 
-	inner bool // belongs to a subquery that runs first
+	inner    bool   // belongs to a subquery that runs first
+	textTerm string // first text term actually sent to Gmail, if any
 }
 
 // Plan is a checked statement that has not touched the mailbox yet.
@@ -114,9 +115,13 @@ func (e *Engine) NewPlan(sql string) (*Plan, error) {
 		// A mail that the DELETE itself misses is only left alone. One that a
 		// subquery misses can make NOT IN or HAVING pick mails it should not.
 		for _, s := range p.Scans[1:] {
+			bad := s.textTerm
 			if len(s.Words) > 0 {
+				bad = s.Words[0]
+			}
+			if bad != "" {
 				return nil, fmt.Errorf("refusing DELETE: Gmail can miss mails for %s in a subquery, "+
-					"and then the wrong mails could be deleted; use --strict", s.Words[0])
+					"and then the wrong mails could be deleted; use --strict", bad)
 			}
 		}
 	}
@@ -145,6 +150,7 @@ func (e *Engine) scans(p *Plan, db *sql.DB, answers map[*ast.SelectStmt][]any) [
 		s := t.where(where, false)
 		out = append(out, Scan{Search: s.String(), Nothing: s == nothing,
 			Words: t.words, Local: t.local, Later: t.later,
+			textTerm: s.firstText(),
 			inner: slices.ContainsFunc(p.inner, func(in inner) bool {
 				return in.stmt.Pos() <= at.Pos() && at.End() <= in.stmt.End()
 			})})

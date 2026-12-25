@@ -61,7 +61,8 @@ network nor credentials.
   and the rows are built in `session.run`. Change all three together.
 - `date` is text in local time. SQLite's `date('now')` is UTC.
 - `sender` is `Name <address>`, so one address can appear under several names. `address` and
-  `domain` are worked out from it by `addressOf` when rows are loaded, not stored.
+  `domain` are worked out from it by `addressOf` when rows are loaded, not stored; a local
+  part before `@` is required (`@example` is ignored).
 - `recipient` holds To, Cc and Bcc, searched as `{to:x cc:x bcc:x}`.
 - Labels are IDs in the cache and names in results. They are sorted, so that
   `GROUP BY labels` works.
@@ -79,8 +80,10 @@ network nor credentials.
 - In `sqlc-dev/meyer`, `ast.Star` covers both `*` and `tbl.*`, and `parser.ParseString`
   rejects `DELETE ... ORDER BY ... LIMIT ...` by default (`UpdateDeleteLimit` is false).
 - A `DELETE` can go wrong by missing mails too: if a subquery misses some, `NOT IN` or
-  `HAVING` can pick mails it should not. `NewPlan` therefore refuses text conditions in the
-  subqueries of a `DELETE` without `--strict`. `TestDeleteWithTextInSubquery` checks it.
+  `HAVING` can pick mails it should not. `NewPlan` therefore refuses text conditions
+  (`LIKE`, `=`, `IN (...)`) actually sent to Gmail from the subqueries of a `DELETE` without
+  `--strict`, using `Scan.Words` and `Scan.textTerm` (`(*search).firstText`).
+  `TestDeleteWithTextInSubquery` checks it.
 - `guard` compares the whole request path and body. A new kind of write, such as undoing a
   delete, is refused until `trashRequest` allows it. Ask the user before you do that.
 - Changing `scope` in `auth.go` makes the user sign in again.
