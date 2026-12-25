@@ -1,0 +1,274 @@
+package tui
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"mailsql/internal/engine"
+	"mailsql/internal/fake"
+)
+
+type app struct {
+	*testing.T
+	*model
+	box  *fake.Mailbox
+	quit bool
+}
+
+func open(t *testing.T) *app {
+	box := fake.Demo()
+	e := &engine.Engine{Mailbox: box, MaxDelete: 500, MaxScan: 10000, Location: time.UTC}
+	a := &app{T: t, model: newModel(context.Background(), e), box: box}
+	a.send(tea.WindowSizeMsg{Width: 100, Height: 30})
+	return a
+}
+
+// send delivers a message and everything that follows from it.
+func (a *app) send(msg tea.Msg) {
+	a.Helper()
+	for msg != nil {
+		if _, ok := msg.(tea.QuitMsg); ok {
+			a.quit = true
+			return
+		}
+		_, cmd := a.Update(msg)
+		a.screen()
+		if msg = nil; cmd != nil {
+			msg = cmd()
+		}
+	}
+}
+
+var special = map[string]tea.KeyPressMsg{
+	"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "tab": {Code: tea.KeyTab},
+	"down": {Code: tea.KeyDown}, "up": {Code: tea.KeyUp}, "end": {Code: tea.KeyEnd}, "right": {Code: tea.KeyRight},
+	"space": {Code: tea.KeySpace, Text: " "}, "f5": {Code: tea.KeyF5}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
+}
+
+func (a *app) press(keys ...string) {
+	a.Helper()
+	for _, k := range keys {
+		msg, ok := special[k]
+		if !ok {
+			msg = tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
+		}
+		a.send(msg)
+	}
+}
+
+func (a *app) query(sql string) {
+	a.Helper()
+	a.editor.SetValue(sql)
+	a.press("f5")
+}
+
+// screen returns what is shown, and checks that it fits the window exactly.
+func (a *app) screen() string {
+	a.Helper()
+	s := ansi.Strip(a.View().Content)
+	if a.width < minWidth || a.height < minHeight {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) != a.height {
+		a.Fatalf("%d lines in a window of %d:\n%s", len(lines), a.height, s)
+	}
+	for _, l := range lines {
+		if w := ansi.StringWidth(l); w != a.width {
+			a.Fatalf("line is %d wide in a window of %d: %q", w, a.width, l)
+		}
+	}
+	return s
+}
+
+func (a *app) shows(want ...string) {
+	a.Helper()
+	s := a.screen()
+	for _, w := range want {
+		if !strings.Contains(s, w) {
+			a.Fatalf("screen does not show %q:\n%s", w, s)
+		}
+	}
+}
+
+const bySender = `SELECT sender, count(*) FROM mail WHERE unread GROUP BY sender ORDER BY 2 DESC`
+
+func TestDrillDownAndTrash(t *testing.T) {
+	a := open(t)
+	a.query(bySender)
+	a.shows("Gmail: is:unread", "391 mails read", "6 rows.", "deals@shop.example", "232 mails")
+	searches, fetched := len(a.box.Searches), len(a.box.Fetched)
+
+	a.press("down", "enter")
+	a.shows("Mails: Tech Weekly")
+	if n := len(a.views[1].rows); n != 105 {
+		t.Fatalf("%d mails behind the row, want 105", n)
+	}
+	if len(a.box.Searches) != searches || len(a.box.Fetched) != fetched {
+		t.Error("opening a group used Gmail")
+	}
+
+	a.press("space", "space")
+	want := []string{a.views[1].behind[0][0], a.views[1].behind[1][0]}
+	a.shows("2 mails marked.", "* ")
+	here := a.view().selected()[0]
+	a.press("d")
+	a.shows("Move 2 mails to Trash?")
+	if a.box.Trashed != nil {
+		t.Fatal("trashed before asking")
+	}
+	a.press("y")
+	if !slices.Equal(slices.Sorted(slices.Values(a.box.Trashed)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("trashed %v, want %v", a.box.Trashed, want)
+	}
+	a.shows("Moved 2 mails to Trash.")
+	if got := a.view().selected()[0]; got != here {
+		t.Errorf("the cursor moved from %s to %s", here, got)
+	}
+	if n := len(a.views[1].rows); n != 103 {
+		t.Errorf("%d mails left in the list, want 103", n)
+	}
+	a.press("esc")
+	if len(a.views) != 1 || len(a.view().selected()) != 103 {
+		t.Error("the group still holds the trashed mails")
+	}
+	a.press("f5")
+	a.shows("103")
+}
+
+func TestOnlyYesTrashes(t *testing.T) {
+	for _, k := range []string{"enter", "esc", "n", "q"} {
+		a := open(t)
+		a.query(bySender)
+		a.press("end", "D")
+		a.shows("Move 2 mails to Trash?")
+		a.press("x") // not an answer
+		a.press(k)
+		a.shows("Nothing was moved.")
+		if a.box.Trashed != nil || a.quit {
+			t.Errorf("%s: trashed %v, quit %v", k, a.box.Trashed, a.quit)
+		}
+	}
+}
+
+func TestMarkGroup(t *testing.T) {
+	a := open(t)
+	a.query(bySender)
+	a.press("end", "space")
+	a.shows("2 mails marked.", "* Елена")
+	a.press("enter", "space")
+	a.press("esc")
+	a.shows("1 mail marked.", "- Елена")
+}
+
+func TestLettersInEditor(t *testing.T) {
+	a := open(t)
+	a.query(bySender)
+	a.press("tab")
+	a.editor.SetValue("")
+	a.press("d", "q", "D", "Q", "space", "j", "enter", "y")
+	if got := a.editor.Value(); got != "dqDQ j\ny" || a.quit || a.ask != nil {
+		t.Errorf("editor holds %q, quit %v", got, a.quit)
+	}
+	a.press("tab", "q")
+	if !a.quit {
+		t.Error("Q does not quit from the table")
+	}
+}
+
+func TestDeleteStatement(t *testing.T) {
+	a := open(t)
+	a.query(`DELETE FROM mail WHERE sender LIKE '%vlada%'`)
+	a.shows("Move 40 mails to Trash?", "Vlada Petrović")
+	if a.box.Trashed != nil {
+		t.Fatal("trashed before asking")
+	}
+	a.press("y")
+	if len(a.box.Trashed) != 40 {
+		t.Errorf("trashed %d", len(a.box.Trashed))
+	}
+}
+
+func TestReadMail(t *testing.T) {
+	a := open(t)
+	a.query(`SELECT subject FROM mail WHERE sender LIKE '%vlada%'`)
+	a.shows("Warning: Gmail matches whole words")
+	if a.box.Bodies {
+		t.Fatal("fetched bodies for the table")
+	}
+	i := slices.IndexFunc(a.view().rows, func(r []string) bool { return r[0] == "Contract draft" })
+	for range i {
+		a.press("down")
+	}
+	a.press("enter")
+	a.shows("Here is the contract draft.", "From:    Vlada")
+	a.press("esc")
+	a.shows("Preview")
+}
+
+func TestExplain(t *testing.T) {
+	a := open(t)
+	a.query("EXPLAIN " + bySender)
+	a.shows("EXPLAIN", "Gmail search: is:unread", "API calls: 392")
+	if a.box.Fetched != nil {
+		t.Error("EXPLAIN fetched mail")
+	}
+}
+
+func TestErrors(t *testing.T) {
+	a := open(t)
+	a.query(`SELECT nope FROM mail`)
+	a.shows("no such column: nope")
+	a.query(`DELETE FROM mail`)
+	a.shows("refusing DELETE without WHERE")
+	a.query(`SELECT DISTINCT sender FROM mail`)
+	a.press("d")
+	a.shows("cannot tell which mails")
+	a.engine.MaxDelete = 1
+	a.query(bySender)
+	a.press("d")
+	a.shows("the limit is 1")
+	a.engine.MaxScan = 10
+	a.query(bySender)
+	a.shows("Stopped at 10 mails")
+	a.press("d")
+	a.shows("a scan stopped")
+	if a.ask != nil || a.box.Trashed != nil {
+		t.Error("allowed a delete it should refuse")
+	}
+	a.query(`SELECT count(*) FROM mail WHERE size < 0`)
+	a.press("enter", "space", "d")
+	a.query(`SELECT id FROM mail WHERE size < 0`)
+	a.press("enter", "space", "d", "down", "up")
+}
+
+// Esc stops a running query and keeps the old result.
+func TestCancel(t *testing.T) {
+	a := open(t)
+	a.query(bySender)
+	a.editor.SetValue(`SELECT * FROM mail`)
+	_, cmd := a.Update(special["f5"])
+	a.shows("Esc cancels.")
+	a.press("d", "q", "f5") // ignored while busy
+	a.press("esc")
+	a.send(cmd())
+	a.shows("Cancelled.")
+	if len(a.view().rows) != 6 || a.quit || a.busy != "" {
+		t.Error("lost the old result")
+	}
+}
+
+func TestSizes(t *testing.T) {
+	for _, s := range [][2]int{{1, 1}, {40, 16}, {60, 20}, {200, 70}, {80, 24}} {
+		a := open(t)
+		a.send(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
+		a.query(`SELECT * FROM mail`)
+		a.press("end", "right", "right", "enter", "esc", "d", "n", "tab")
+	}
+}

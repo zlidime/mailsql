@@ -1,0 +1,62 @@
+# mailsql
+
+Query and clean up Gmail with SQL, from the command line or a full-screen interface.
+
+```sh
+go build ./cmd/mailsql
+./mailsql --demo                      # full-screen, with a made-up mailbox
+./mailsql --demo "SELECT sender, count(*) FROM mail GROUP BY sender ORDER BY 2 DESC"
+```
+
+Without `--demo` it uses your Gmail. For now it can only read: `DELETE` works with
+`--demo` only.
+
+## Set up Gmail
+
+You need your own Google Cloud project. It is free.
+
+1. Create a project at <https://console.cloud.google.com/>.
+2. Turn on the Gmail API for it (APIs & Services > Library).
+3. Set up the consent screen (Google Auth Platform). Choose "External" if you do not
+   have Google Workspace.
+4. Under Audience, add your own Gmail address to "Test users". The app can stay in
+   "Testing"; you then have to sign in again every 7 days. To avoid that, choose "Publish
+   app". If that button is grey, Google wants more on the Branding page, probably links to
+   a home page and a privacy policy.
+5. Under Clients, create a client of type "Desktop app" and download its JSON file.
+6. Save that file as `~/.config/mailsql/credentials.json` (on macOS
+   `~/Library/Application Support/mailsql/credentials.json`).
+7. Run `./mailsql "EXPLAIN SELECT * FROM mail WHERE unread"`. It opens your browser to
+   sign in. Use the address from step 4. Google warns that it has not verified the app. It
+   is your own app, so continue (this may be under Advanced).
+
+mailsql asks for read-only access (`gmail.readonly`). The sign-in is kept in `token.json`
+next to the credentials, and only you can read either file. To use another account,
+delete `token.json`. To withdraw access, go to <https://myaccount.google.com/connections>.
+
+## Speed
+
+Gmail limits how much one user can read: about 300 mails a minute, or 100 a minute if the
+query uses `body` (`SELECT *` does). The first minute's worth comes at once. So:
+
+- Put `EXPLAIN` in front of a query to see what it costs. That itself is quick.
+- Narrow the query with `sender`, `subject`, `date`, `unread` or `has_attachment`. Those
+  go into the Gmail search.
+- A query stops at 10,000 mails per search. Change that with `--max-scan`.
+
+## Cache
+
+mailsql remembers the mails it has read, so that running a query again is quick. It keeps
+sender, recipient, subject, date, size and labels in `~/.cache/mailsql/` (on macOS
+`~/Library/Caches/mailsql/`), one file per account, which only you can read. It never
+keeps bodies, so queries that use `body` stay slow.
+
+The search itself always runs at Gmail, and labels and unread marks are brought up to date
+before each query. If you stop a long query, the next run goes on from there. You can
+delete the files at any time. `--no-cache` neither uses nor writes them.
+
+## Searching text
+
+Gmail finds whole words. `body LIKE '%invoice%'` can miss a mail that only says
+`einvoice2024`. mailsql warns when that can happen. `--strict` avoids it by reading more
+mail and checking the text itself.

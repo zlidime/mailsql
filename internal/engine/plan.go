@@ -1,0 +1,328 @@
+package engine
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sqlc-dev/meyer/ast"
+	"github.com/sqlc-dev/meyer/parser"
+)
+
+// Scan is the Gmail search for one reference to mail.
+type Scan struct {
+	Search  string   // "" means the whole mailbox
+	Nothing bool     // cannot match, so it is not run
+	Words   []string // LIKE conditions sent to Gmail, which can miss matches
+	Local   []string // conditions not sent, only checked by SQLite
+	Later   []string // sender IN (SELECT ...): narrows Search once that has run
+
+	inner bool // belongs to a subquery that runs first
+}
+
+// Plan is a checked statement that has not touched the mailbox yet.
+type Plan struct {
+	Delete         bool
+	Explain        bool
+	Scans          []Scan // one per reference, before any subquery has run
+	NeedBody       bool
+	NeedAttachment bool
+
+	src   string
+	stmt  ast.Stmt
+	inner []inner
+}
+
+// inner is a subquery that runs before the rest of the statement, so that the
+// senders it finds can go into the Gmail search. Its result is then frozen: the
+// statement reads it from a table instead of running the subquery again.
+type inner struct {
+	stmt *ast.SelectStmt
+	plan *Plan
+}
+
+func innerTable(i int) string { return fmt.Sprintf("mailsql_inner_%d", i) }
+
+// NewPlan parses sql and works out the Gmail searches.
+func (e *Engine) NewPlan(sql string) (*Plan, error) {
+	stmts, err := parser.ParseString(sql)
+	if err != nil {
+		return nil, fmt.Errorf("SQL: %w", err)
+	}
+	if len(stmts) != 1 {
+		return nil, fmt.Errorf("expected one SQL statement, got %d", len(stmts))
+	}
+	p := &Plan{src: sql, stmt: stmts[0]}
+	if x, ok := p.stmt.(*ast.ExplainStmt); ok {
+		p.Explain = true
+		p.stmt = x.Stmt
+	}
+
+	if err := check(p.stmt); err != nil {
+		return nil, err
+	}
+	switch s := p.stmt.(type) {
+	case *ast.SelectStmt:
+	case *ast.DeleteStmt:
+		p.Delete = true
+		if !isMail(s.Table) {
+			return nil, errors.New("can only DELETE FROM mail")
+		}
+		if s.Where == nil {
+			return nil, errors.New("refusing DELETE without WHERE")
+		}
+		if s.Returning != nil {
+			return nil, errors.New("DELETE ... RETURNING is not supported")
+		}
+		if e.ReadOnly && !p.Explain {
+			return nil, errReadOnly
+		}
+	default:
+		return nil, errors.New("only SELECT, DELETE and EXPLAIN are supported")
+	}
+
+	db, err := openDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	// Let SQLite reject unknown columns and the like before any Gmail call.
+	rows, err := db.Query("EXPLAIN " + p.sql())
+	if err != nil {
+		return nil, fmt.Errorf("SQL: %w", err)
+	}
+	rows.Close()
+
+	ast.Walk(p.stmt, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			p.NeedBody = p.NeedBody || strings.EqualFold(n.Name, "body")
+			p.NeedAttachment = p.NeedAttachment || strings.EqualFold(n.Name, "has_attachment")
+		case *ast.SelectQuery:
+			refs, _ := sources(n.From)
+			if len(refs) > 0 && slices.ContainsFunc(n.Columns, func(c *ast.ResultColumn) bool {
+				_, ok := c.Expr.(*ast.Star)
+				return ok
+			}) {
+				p.NeedBody, p.NeedAttachment = true, true
+			}
+		}
+		return true
+	})
+	p.Scans = e.scans(p, db, nil)
+	return p, nil
+}
+
+// scans translates every reference to mail. Without answers it also collects
+// the subqueries to run first. With answers it leaves those subqueries out.
+func (e *Engine) scans(p *Plan, db *sql.DB, answers map[*ast.SelectStmt][]any) []Scan {
+	var out []Scan
+	scan := func(at ast.Node, name string, where ast.Expr) {
+		t := &translator{
+			src: p.src, name: name, strict: e.Strict, loc: e.loc(), answers: answers,
+			eval: func(expr string) (v any, err error) {
+				err = db.QueryRow("SELECT " + expr).Scan(&v)
+				return v, err
+			},
+			runFirst: func(s *ast.SelectStmt) bool {
+				if answers != nil {
+					_, ok := answers[s]
+					return ok
+				}
+				return e.addInner(p, s)
+			},
+		}
+		s := t.where(where, false)
+		out = append(out, Scan{Search: s.String(), Nothing: s == nothing,
+			Words: t.words, Local: t.local, Later: t.later,
+			inner: slices.ContainsFunc(p.inner, func(in inner) bool {
+				return in.stmt.Pos() <= at.Pos() && at.End() <= in.stmt.End()
+			})})
+	}
+	if d, ok := p.stmt.(*ast.DeleteStmt); ok {
+		scan(d, refName(d.Table, d.Alias), d.Where)
+	}
+	ast.Walk(p.stmt, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectStmt:
+			_, done := answers[n]
+			return !done
+		case *ast.SelectQuery:
+			refs, innerJoins := sources(n.From)
+			for _, r := range refs {
+				where := n.Where
+				if !innerJoins {
+					// Dropping rows before an outer join could change its result.
+					where = nil
+				}
+				scan(n, refName(r.Name, r.Alias), where)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// addInner adds s to the subqueries to run first, if it can run on its own.
+func (e *Engine) addInner(p *Plan, s *ast.SelectStmt) bool {
+	for _, in := range p.inner {
+		if in.stmt.Pos() <= s.Pos() && s.End() <= in.stmt.End() {
+			return false // part of a subquery that already runs first
+		}
+	}
+	alone := true
+	ast.Walk(s, func(n ast.Node) bool {
+		// SQLite reads an unknown "name" as a string, which would hide that it
+		// refers to the outer query.
+		if id, ok := n.(*ast.Ident); ok && id.Quote == ast.QuoteDouble &&
+			!slices.Contains(columns, strings.ToLower(id.Name)) {
+			alone = false
+		}
+		return alone
+	})
+	if !alone {
+		return false
+	}
+	// This fails if s uses a column or WITH table of the outer query.
+	plan, err := e.NewPlan(p.src[s.Pos():s.End()])
+	if err != nil {
+		return false
+	}
+	p.inner = append(p.inner, inner{s, plan})
+	return true
+}
+
+// sql is what SQLite runs. For a DELETE it selects the doomed messages.
+func (p *Plan) sql() string {
+	d, ok := p.stmt.(*ast.DeleteStmt)
+	if !ok {
+		return p.text(p.stmt.Pos(), p.stmt.End())
+	}
+	with := ""
+	if d.With != nil {
+		with = p.text(d.With.Pos(), d.With.End()) + " "
+	}
+	return with + "SELECT id, date, sender, subject FROM " +
+		p.text(d.Table.Pos(), d.Where.End()) + " ORDER BY date DESC, id"
+}
+
+// sqlWithIDs is sql with one more column: the IDs of the mails behind each row,
+// separated by newlines. ok is false if the query does not allow that.
+func (p *Plan) sqlWithIDs() (sql string, grouped, ok bool) {
+	s, isSelect := p.stmt.(*ast.SelectStmt)
+	if !isSelect || len(s.Cores) != 1 {
+		return "", false, false
+	}
+	q, isQuery := s.Cores[0].(*ast.SelectQuery)
+	if !isQuery || q.Distinct == ast.DistinctDistinct || len(q.From) != 1 || !isMail(q.From[0].Name) {
+		return "", false, false
+	}
+	id := `"` + strings.ReplaceAll(refName(q.From[0].Name, q.From[0].Alias), `"`, `""`) + `".id`
+	if grouped = isGrouped(q); grouped {
+		id = "group_concat(" + id + ", char(10))"
+	}
+	end := q.Columns[len(q.Columns)-1].End()
+	return p.text(s.Pos(), end) + ", " + id + p.text(end, s.End()), grouped, true
+}
+
+// isGrouped reports whether the rows of q stand for groups of mails.
+func isGrouped(q *ast.SelectQuery) bool {
+	if len(q.GroupBy) > 0 || q.Having != nil {
+		return true
+	}
+	found := false
+	look := func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectStmt:
+			return false // its aggregates are its own
+		case *ast.FuncCall:
+			switch strings.ToLower(n.Name.Name) {
+			case "min", "max":
+				found = found || n.Over == nil && len(n.Args) == 1
+			case "count", "sum", "total", "avg", "group_concat", "string_agg", "median",
+				"percentile", "percentile_cont", "percentile_disc", "json_group_array",
+				"json_group_object", "jsonb_group_array", "jsonb_group_object":
+				found = found || n.Over == nil
+			}
+		}
+		return !found
+	}
+	for _, c := range q.Columns {
+		ast.Walk(c, look)
+	}
+	return found
+}
+
+// text returns part of the source, with the subqueries that run first replaced
+// by the tables holding their results.
+func (p *Plan) text(from, to int) string {
+	order := make([]int, len(p.inner))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return p.inner[a].stmt.Pos() - p.inner[b].stmt.Pos() })
+	var b strings.Builder
+	for _, i := range order {
+		if s := p.inner[i].stmt; from <= s.Pos() && s.End() <= to {
+			b.WriteString(p.src[from:s.Pos()] + "SELECT value FROM " + innerTable(i))
+			from = s.End()
+		}
+	}
+	b.WriteString(p.src[from:to])
+	return b.String()
+}
+
+// check rejects what the translation does not account for.
+func check(stmt ast.Stmt) (err error) {
+	ast.Walk(stmt, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BindParam:
+			err = fmt.Errorf("parameters are not supported: %s", n.Raw)
+		case *ast.CTE:
+			if strings.EqualFold(n.Name.Name, "mail") {
+				err = errors.New("a WITH table cannot be called mail")
+			}
+		}
+		return err == nil
+	})
+	return err
+}
+
+// sources returns the references to mail in a FROM clause, and whether it has
+// only inner joins.
+func sources(from []*ast.TableRef) (refs []*ast.TableRef, inner bool) {
+	inner = true
+	for _, r := range from {
+		if r.Join != nil && r.Join.Type&(ast.JoinLeft|ast.JoinRight|ast.JoinOuter) != 0 {
+			inner = false
+		}
+		if isMail(r.Name) {
+			refs = append(refs, r)
+		}
+		more, ok := sources(r.List)
+		refs = append(refs, more...)
+		inner = inner && ok
+	}
+	return refs, inner
+}
+
+func isMail(n *ast.QualifiedName) bool {
+	return n != nil && strings.EqualFold(n.Name.Name, "mail")
+}
+
+func refName(table *ast.QualifiedName, alias *ast.Ident) string {
+	if alias != nil {
+		return alias.Name
+	}
+	return table.Name.Name
+}
+
+func (e *Engine) loc() *time.Location {
+	if e.Location != nil {
+		return e.Location
+	}
+	return time.Local
+}

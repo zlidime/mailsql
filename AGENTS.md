@@ -1,0 +1,125 @@
+# mailsql: guide for coding agents
+
+More than one AI model works on this project. This file is the shared handover.
+
+**Read [CLAUDE.md](CLAUDE.md) first, whatever model you are.** It holds the design, the
+decisions and the safety rules, and it applies to every agent. It is not repeated here, so
+that there is only one version. [README.md](README.md) is for users.
+
+## Rules that must not be broken
+
+- Never add code that sends mail: no send, reply, forward or draft.
+- `DELETE` only moves mail to Trash, after a preview and a "yes" from the user. Trash exactly
+  the previewed IDs.
+- A Gmail search may return too much, never too little.
+- Never write mail bodies to disk.
+- Never put credentials, tokens or real mail (senders, subjects, addresses) in the repo,
+  tests, logs or this file. Use `example` domains in tests.
+- Do not run commands against the user's real Gmail unless they ask. Use `--demo`. Reading
+  `~/.config/mailsql/` is never needed.
+- Do not commit or push unless the user asks.
+
+## Commands
+
+```sh
+go build ./cmd/mailsql
+go vet ./...
+gofmt -l .                                    # must print nothing
+go test ./...
+go test -race ./internal/gmail ./internal/tui # these two use goroutines
+go run ./cmd/mailsql --demo                   # TUI on a made-up mailbox
+go run ./cmd/mailsql --demo "EXPLAIN SELECT * FROM mail WHERE unread"
+```
+
+The first build compiles Google's libraries and can take minutes. The tests need neither
+network nor credentials.
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `internal/engine/mailbox.go` | the `Mailbox` interface, `Message`, Gmail quota costs |
+| `internal/engine/plan.go` | parses and checks SQL, finds the scans, picks subqueries to run first |
+| `internal/engine/translate.go` | `WHERE` to Gmail search: the translation rules |
+| `internal/engine/search.go` | builds and quotes the Gmail search text |
+| `internal/engine/like.go` | `LIKE` that ignores case for all letters |
+| `internal/engine/engine.go` | runs a plan: list, fetch, load into SQLite, query; delete preview |
+| `internal/gmail/auth.go` | sign-in and token file |
+| `internal/gmail/client.go` | API calls, quota limiter, retries, read-only guard |
+| `internal/gmail/message.go` | headers, addresses, body text |
+| `internal/gmail/cache.go` | SQLite cache and label sync |
+| `internal/fake/` | fake mailbox that searches by whole words, and the demo data |
+| `internal/text/` | output shared by the CLI and the TUI |
+| `internal/tui/` | `tui.go` handles keys and tasks, `view.go` draws |
+
+## Things that are easy to get wrong
+
+- `modernc.org/sqlite` can register a function name only once. `like` is therefore
+  registered with -1 (any number of) arguments.
+- The mail table's columns are listed in both `columns` and `createTable` in `engine.go`,
+  and the rows are built in `session.run`. Change all three together.
+- `date` is text in local time. SQLite's `date('now')` is UTC.
+- `sender` is `Name <address>`, so one address can appear under several names.
+- `recipient` holds To, Cc and Bcc, searched as `{to:x cc:x bcc:x}`.
+- Labels are IDs in the cache and names in results. They are sorted, so that
+  `GROUP BY labels` works.
+- If you change the cache table, raise `cacheVersion`. The old file is then rebuilt, and the
+  user has to wait for all their mail to be read again, so avoid it.
+- The fake mailbox returns an error for any search syntax it does not know. Teach it new
+  syntax only if real Gmail has it.
+- `TestNothingMissed` and `TestInnerFirst` guard the main rule. Add cases there when you
+  change the translation.
+- TUI tests check that every screen fits the window exactly.
+- `session.fetch` takes `body` per plan and tracks `hasBody` per message ID so metadata-only
+  inner subqueries do not fetch bodies or overwrite already-fetched bodies. A mail can
+  therefore be read twice. `Cost` counts both reads, and `Result.Cached` counts only mails
+  that needed no call at all. `TestCostIsUpperBound` guards this.
+- In `sqlc-dev/meyer`, `ast.Star` covers both `*` and `tbl.*`, and `parser.ParseString`
+  rejects `DELETE ... ORDER BY ... LIMIT ...` by default (`UpdateDeleteLimit` is false).
+
+## State on 2026-12-25
+
+Build steps 1 to 4 of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
+`go test -race ./internal/gmail ./internal/tui` pass.
+
+Checked on a real Gmail account:
+- Sign-in with an app in "Testing" status.
+- `EXPLAIN`, `unread`, `date >=`, grouping.
+- `sender LIKE` for a whole word: same count with and without `--strict`.
+- `sender IN (SELECT ...)` with 10 senders.
+- The cache: a repeated query took every mail from it.
+
+Not checked on a real account yet:
+- `subject`, `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
+- Queries in the TUI (it opens).
+- Label changes and an expired change log. Only tested against a stand-in server.
+
+## Next
+
+The user has not chosen the order yet. Ask before starting.
+
+1. Proposed: columns `address` (the bare email address) and `domain` (after the `@`), worked
+   out from `sender`, so that the cache file does not change. Decide how they translate to a
+   Gmail search. `address = 'x'` can become `from:x`. Also start the TUI with the last 30
+   days of unread mail, not the whole mailbox.
+2. Build step 5, `DELETE` on live mail:
+   - Check in the current docs that `batchModify` may add `TRASH`. If not, use
+     `messages.trash`.
+   - Change the scope in `auth.go` to `gmail.modify`. The saved token then no longer
+     matches, which leads to a new sign-in. Update the sign-in text, which says "read-only".
+   - Replace the read-only guard in `client.go` with one that allows GET and the one trash
+     call, and nothing else. Test that sending is refused.
+   - Turn off `ReadOnly` in `cmd/mailsql/main.go` and write `Client.Trash`.
+   - Update README.md, which says that live `DELETE` does not work.
+   - Try it first on a few mails that the user picks.
+
+## Handing over
+
+Before you stop:
+1. Run `gofmt`, `go vet` and all tests. If something fails, write it here.
+2. Update "State" and "Next" above, and add to "easy to get wrong" what cost you time.
+3. Put design decisions in CLAUDE.md, not here. Do not list changes here: git history has them.
+4. Suggest a commit to the user, so that each agent's work can be seen and undone.
+
+Only one agent should edit the working tree at a time. Run `git status` and `git diff` when
+you start, and leave changes you did not make alone.
