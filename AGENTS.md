@@ -119,6 +119,10 @@ Checked on a real Gmail account:
 - `EXPLAIN`, `unread`, `date >=`, grouping.
 - `sender LIKE` for a whole word: same count with and without `--strict`.
 - `subject LIKE` for a phrase of two words: 12 mails with and without `--strict`.
+- `NOT unread OR subject LIKE`, with a date: 18 mails with and without `--strict`.
+- `recipient LIKE`: 208 mails with and without `--strict`. Every mail in that period matched.
+- `body LIKE` for a whole word: 36 mails with and without `--strict`. Gmail returned one more,
+  which SQLite dropped.
 - `sender IN (SELECT ...)` with 10 senders.
 - `domain =`: same count as grouping by `domain`.
 - Queries in the TUI, and opening a sender to list its mails.
@@ -128,7 +132,7 @@ Checked on a real Gmail account:
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
-- `body`, `recipient` and `has_attachment` searches, `OR`, `NOT unread`.
+- `has_attachment` searches.
 - A `DELETE` statement that matches something. It uses the same call as the TUI. So far one
   ran, and matched nothing.
 - More than 500 mails in one go (`--max-delete`).
