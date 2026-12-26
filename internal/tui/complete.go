@@ -1,0 +1,84 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+
+	"mailsql/internal/engine"
+)
+
+// completion offers the column names that start with the word just typed.
+type completion struct {
+	names  []string
+	chosen int // what Tab has put in the editor, or -1
+	length int // characters before the cursor that the next Tab replaces
+}
+
+// complete looks at the word before the cursor. It returns nil if there is
+// nothing to offer.
+func (m *model) complete() *completion {
+	lines := strings.Split(m.editor.Value(), "\n")
+	row := m.editor.Line()
+	if row >= len(lines) {
+		return nil
+	}
+	line := []rune(lines[row])
+	end := min(m.editor.Column(), len(line))
+	start := end
+	for start > 0 && inWord(line[start-1]) {
+		start--
+	}
+	if start == end || end < len(line) && inWord(line[end]) ||
+		inText(strings.Join(lines[:row], "\n")+"\n"+string(line[:start])) {
+		return nil
+	}
+	word := strings.ToLower(string(line[start:end]))
+	names := slices.DeleteFunc(engine.Columns(), func(c string) bool { return c == word || !strings.HasPrefix(c, word) })
+	if len(names) == 0 {
+		return nil
+	}
+	return &completion{names: names, chosen: -1, length: end - start}
+}
+
+// fill replaces the word before the cursor with the next name.
+func (m *model) fill(c *completion) {
+	for range c.length {
+		m.editor, _ = m.editor.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	c.chosen = (c.chosen + 1) % len(c.names)
+	name := c.names[c.chosen]
+	m.editor.InsertString(name)
+	c.length = len(name)
+	if len(c.names) > 1 {
+		m.offer = c // Tab again takes the next one
+	}
+}
+
+func inWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// inText reports whether SQL ends inside quotes or a comment.
+func inText(sql string) bool {
+	for sql != "" {
+		end := ""
+		switch {
+		case sql[0] == '\'', sql[0] == '"', sql[0] == '`':
+			end, sql = sql[:1], sql[1:]
+		case strings.HasPrefix(sql, "--"):
+			end = "\n"
+		case strings.HasPrefix(sql, "/*"):
+			end, sql = "*/", sql[2:]
+		default:
+			sql = sql[1:]
+			continue
+		}
+		i := strings.Index(sql, end)
+		if i < 0 {
+			return true
+		}
+		sql = sql[i+len(end):] // a doubled quote just opens the text again
+	}
+	return false
+}

@@ -90,6 +90,9 @@ type Preview struct {
 var columns = []string{"id", "thread_id", "sender", "address", "domain", "recipient", "subject", "date",
 	"labels", "size", "unread", "has_attachment", "body"}
 
+// Columns returns the column names of the table mail.
+func Columns() []string { return slices.Clone(columns) }
+
 // Case does not matter in address and domain, as in Gmail's search.
 const createTable = `CREATE TABLE mail (
 	id TEXT NOT NULL PRIMARY KEY, thread_id TEXT NOT NULL, sender TEXT NOT NULL,

@@ -214,6 +214,9 @@ in the SQL editor.
 
 - `mailsql` without SQL opens it, with a query for the last 30 days of unread mail by
   address. The demo mails are too old for that, so `--demo` starts with all mail.
+- While a word is typed in the editor, the status line shows the columns that start with it.
+  Tab fills in the first, and Tab again the next. Without any, Tab goes to the table. Not in
+  quotes or comments (`internal/tui/complete.go`).
 - Drill-down makes no Gmail call: the engine adds a hidden column with the message IDs
   behind each row. Not possible for joins, `DISTINCT` and `UNION`.
 - A marks all mails in a list of mails. Not in a list of groups, where that is too much.

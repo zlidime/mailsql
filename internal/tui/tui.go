@@ -41,7 +41,8 @@ type model struct {
 	height int
 
 	editor  textarea.Model
-	editing bool // keys go to the editor
+	editing bool        // keys go to the editor
+	offer   *completion // column names for the word just typed, or nil
 
 	result *engine.Result
 	views  []*view         // the result, then what was opened from it
@@ -164,6 +165,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
+	case tea.PasteMsg:
+		m.offer = nil
 	}
 	if m.editing && m.ask == nil && m.reader == nil {
 		var cmd tea.Cmd
@@ -175,6 +178,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	offer := m.offer
+	m.offer = nil // only typing brings it back
 	switch {
 	case k == "ctrl+c":
 		if m.cancel != nil {
@@ -202,6 +207,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case m.reader != nil:
 		m.readerKey(k)
 		return nil
+	case k == "tab" && m.editing && offer != nil:
+		m.fill(offer)
+		return nil
 	case k == "tab" || k == "shift+tab":
 		m.edit(!m.editing)
 		return nil
@@ -212,6 +220,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		var cmd tea.Cmd
 		m.editor, cmd = m.editor.Update(msg)
+		if msg.Text != "" || k == "backspace" {
+			m.offer = m.complete()
+		}
 		return cmd
 	}
 	return m.tableKey(k)

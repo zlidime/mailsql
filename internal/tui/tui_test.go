@@ -404,3 +404,75 @@ func TestInbox(t *testing.T) {
 		t.Errorf("got %q in a wide window", corner(1))
 	}
 }
+
+func TestComplete(t *testing.T) {
+	a := open(t)
+	typed := func(sql string) {
+		t.Helper()
+		a.editor.SetValue("")
+		for _, r := range sql {
+			if r == '\n' {
+				a.press("enter")
+			} else {
+				a.send(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+		}
+	}
+	is := func(want string) {
+		t.Helper()
+		if got := a.editor.Value(); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	typed("SELECT su")
+	a.shows("Tab: subject", "Tab complete")
+	a.press("tab")
+	is("SELECT subject")
+
+	// Tab again takes the next one, and any other key keeps it.
+	typed("SELECT date,\n lower(m.S")
+	a.shows("Tab: sender  subject  size")
+	a.press("tab", "tab")
+	is("SELECT date,\n lower(m.subject")
+	a.press("tab", "tab")
+	is("SELECT date,\n lower(m.sender")
+	a.send(tea.KeyPressMsg{Code: ')', Text: ")"})
+	is("SELECT date,\n lower(m.sender)")
+
+	// In the middle of a line.
+	typed("SELECT  FROM mail -- č")
+	a.editor.SetCursorColumn(7)
+	a.press("h", "a", "s", "tab")
+	is("SELECT has_attachment FROM mail -- č")
+	a.editor.SetCursorColumn(0) // right before a word
+	if a.press("s"); a.offer != nil {
+		t.Error("offers names inside a word")
+	}
+
+	for _, sql := range []string{"SELECT x", "SELECT subject", "WHERE subject LIKE 'sen", `WHERE "sen`, "-- sen",
+		"/* \n sen", "SELECT s ", "WHERE subject = 'it''s sen", "sen\n"} {
+		typed(sql)
+		if a.offer != nil {
+			t.Errorf("%q: offers %v", sql, a.offer.names)
+		}
+	}
+	for _, sql := range []string{"WHERE subject LIKE 'x' AND sen", "-- it's\nsen", "/* ' */ sen"} {
+		typed(sql)
+		if a.offer == nil {
+			t.Errorf("%q: offers nothing", sql)
+		}
+	}
+
+	// Tab still goes to the table when there is nothing to complete.
+	a.query(bySender)
+	a.press("tab", "end", "tab")
+	if a.editing {
+		t.Error("Tab does not leave the editor")
+	}
+	a.press("tab")
+	typed("SELECT su")
+	a.press("esc")
+	if a.editing || a.offer != nil {
+		t.Error("Esc does not leave the editor")
+	}
+}

@@ -241,6 +241,15 @@ func (m *model) bottomLines() []string {
 
 func (m *model) statusLine() string {
 	switch {
+	case m.offer != nil:
+		var names []string
+		for i, n := range m.offer.names {
+			if i == m.offer.chosen {
+				n = reverse.Render(n)
+			}
+			names = append(names, n)
+		}
+		return accent.Render(" Tab:") + " " + strings.Join(names, "  ")
 	case m.busy != "":
 		s := " " + strings.ToUpper(m.busy[:1]) + m.busy[1:] + "…"
 		if m.cancel != nil {
@@ -263,6 +272,8 @@ func (m *model) help() string {
 		return " Y move to Trash | N keep"
 	case m.reader != nil:
 		return " ↑↓ scroll | Esc close | Ctrl+C quit"
+	case m.offer != nil:
+		return " F5 run | Tab complete | Esc to table | Ctrl+C quit"
 	case m.editing:
 		return " F5 run | Tab to table | Ctrl+C quit"
 	case len(m.views) > 1:
