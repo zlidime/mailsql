@@ -74,40 +74,21 @@ It first shows how many mails match and the newest five, and moves them only if 
 
 mailsql signs in with a Google app of your own, so nobody else is involved. It is free, and
 needs neither a credit card nor approval from Google. Use the Google account whose mail you want
-to query, and stay in the same project all the way.
+to query: an app of this type works for no other.
 
-**1. Create a project.** Open <https://console.cloud.google.com/projectcreate>, call it
-`mailsql` and choose "Create". Then check that its name is selected at the top of the page.
+**1. Create a personal app.** Open <https://console.cloud.google.com/auth/overview/personal>.
+Let Google create a new project, which it calls `personal-mode-app`, choose the application type
+"Desktop app", and continue. Then choose "Download JSON" **before you close the window**: Google
+shows the secret only once.
 
 **2. Turn on the Gmail API.** Open
-<https://console.cloud.google.com/apis/library/gmail.googleapis.com> and choose "Enable".
+<https://console.cloud.google.com/apis/library/gmail.googleapis.com>. **Check the project at the
+top of the page**: it has to be the new one. If it is another, click it and switch. Then choose
+"Enable" and wait about five minutes.
 
-**3. Describe the app.** Open <https://console.cloud.google.com/auth/branding> and choose
-"Get started". Then:
-- App name: `mailsql`. Support email: your own address.
-- Audience: "External". "Internal" only works with Google Workspace.
-- Contact information: your own address.
-- Agree to Google's policy and choose "Create".
+<img src="docs/setup/enable.png" width="560" alt="The Gmail API page, with the project personal-mode-app at the top and the button Enable">
 
-Afterwards the page looks like this. The rest of it, such as the logo and the links, can stay
-empty.
-
-<img src="docs/setup/branding.png" width="560" alt="The Branding page, with the app name mailsql and a support email">
-
-**4. Add yourself as a test user.** Open <https://console.cloud.google.com/auth/audience>,
-choose "Add users" under "Test users", and enter your own Gmail address. Without this, Google
-refuses the sign-in.
-
-<img src="docs/setup/audience.png" width="560" alt="The Audience page: status Testing, user type External, and the button Add users">
-
-"Publish app" may be grey, as it is here. That is fine: leave the status at "Testing". Google
-then asks you to sign in again every 7 days.
-
-**5. Create the key file.** Open <https://console.cloud.google.com/auth/clients>, choose
-"Create client", then the application type "Desktop app", and "Create". Download the JSON file
-right away, because Google may not offer it again later.
-
-**6. Put the file in place.** On Linux, with the name of your file:
+**3. Put the file in place.** On Linux, with the name of your file:
 
 ```sh
 mkdir -p ~/.config/mailsql
@@ -117,32 +98,27 @@ mv ~/Downloads/client_secret_*.json ~/.config/mailsql/credentials.json
 On macOS the folder is `~/Library/Application Support/mailsql/`. The file is a key to your app,
 so do not share it.
 
-**7. Sign in.** This opens your browser and then shows what a query would cost. It changes
+**4. Sign in.** This opens your browser and then shows what a query would cost. It changes
 nothing in your mail:
 
 ```sh
 mailsql "EXPLAIN SELECT * FROM mail WHERE unread"
 ```
 
-Google warns that it has not verified the app. It is your own app, so continue (this may be
-under "Advanced"), and allow the access it asks for.
-
 | If this happens | Try this |
 |---|---|
-| "Access blocked" or "access_denied" | Add the address you sign in with under "Test users" (step 4). |
-| The Gmail API "has not been used" or "is disabled" | Turn it on in the same project (step 2), then wait a few minutes. |
-| "no Google credentials at ..." | The file is missing, or has another name (step 6). |
+| The Gmail API "has not been used" or "is disabled" | Turn it on in the right project (step 2). If it is on, wait a few minutes. |
+| "client_user_mismatch" | Sign in with the account that created the app. |
+| "no Google credentials at ..." | The file is missing, or has another name (step 3). |
 
-Google also has a simpler type of app for one person, called
-[Personal](https://support.google.com/cloud/answer/15544987), without test users or the 7 days.
-It has not been tried with mailsql yet.
+If Google does not offer you the type "Personal", there is [a longer way](docs/setup/testing.md).
 
 mailsql asks for the access `gmail.modify`, the least that allows moving mail to Trash.
 Google's page says that this includes sending mail. mailsql has no code for that, and
 refuses any request to Gmail other than reading and moving to Trash. The sign-in is kept in
-`token.json` next to the credentials, and only you can read either file. To use another
-account, delete `token.json`. To withdraw access, go to
-<https://myaccount.google.com/connections>.
+`token.json` next to the credentials, and only you can read either file. For another
+account, make an app with that account, replace `credentials.json` and delete `token.json`. To
+withdraw access, go to <https://myaccount.google.com/connections>.
 
 ## Columns
 

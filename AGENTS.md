@@ -55,7 +55,7 @@ network nor credentials.
 | `internal/text/` | output shared by the CLI and the TUI |
 | `internal/tui/` | `tui.go` handles keys and tasks, `view.go` draws, `complete.go` offers column names |
 | `docs/demo.gif` | recording of `--demo` for the README; never record real mail |
-| `docs/setup/` | screenshots for the README; no addresses, browser tabs or client IDs in them |
+| `docs/setup/` | the longer setup guide, and screenshots; no addresses, browser tabs or client IDs in them |
 
 ## Things that are easy to get wrong
 
@@ -119,6 +119,7 @@ in it as public: no real mail, addresses or credentials, also not in commit mess
 
 Checked on a real Gmail account:
 - Sign-in with an app in "Testing" status, also the new one for `gmail.modify`.
+- Sign-in and a query with an app of the type "Personal".
 - `EXPLAIN`, `unread`, `date >=`, grouping.
 - `sender LIKE` for a whole word: same count with and without `--strict`.
 - `subject LIKE` for a phrase of two words: 12 mails with and without `--strict`.
@@ -138,6 +139,8 @@ Checked on a real Gmail account:
 - The cache: a repeated query took every mail from it.
 
 Not checked on a real account yet:
+- That a "Personal" app stays signed in for more than 7 days (created on 2026-12-26), and moving
+  mail to Trash with it.
 - A `DELETE` statement that matches something. It uses the same call as the TUI. So far two
   ran, and matched nothing.
 - More than 500 mails in one go (`--max-delete`).

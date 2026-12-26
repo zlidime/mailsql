@@ -135,12 +135,11 @@ Also:
 - The user supplies their own Google Cloud OAuth desktop client.
 - Keep credentials and the token in the user config directory with mode 0600, never in
   the repo. Add them to `.gitignore`.
-- In "Testing" status refresh tokens expire after 7 days, and only listed test users can
-  sign in. Google may not allow "In production" without more on the Branding page (seen in
-  December 2026), so the README describes "Testing".
-- Google's user type "Personal" has neither test users nor the 7 days (seen in its docs in
-  December 2026). They do not say whether it allows Gmail scopes. Try it before the README
-  recommends it. A project cannot change to or from that type.
+- The README describes Google's user type "Personal": only its creator can sign in, without test
+  users, a warning or the 7 days (Google's docs, December 2026). It works with `gmail.modify`
+  (tried on a real account in December 2026). A project cannot change to or from that type.
+- `docs/setup/testing.md` describes the older way, "External" in "Testing" status. Refresh tokens
+  then expire after 7 days, and only listed test users can sign in.
 
 ## Performance
 
