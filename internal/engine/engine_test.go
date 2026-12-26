@@ -261,7 +261,7 @@ func TestInnerFirst(t *testing.T) {
 		{`unread AND sender IN (SELECT sender FROM mail GROUP BY 1 HAVING count(*) > 200)`, `is:unread ` + deals},
 		{`has_attachment OR sender IN (SELECT sender FROM mail GROUP BY 1 HAVING count(*) > 200)`, "-"},
 		{`sender IN (SELECT sender FROM mail GROUP BY 1 ORDER BY count(*) LIMIT 2)`,
-			`{from:"elena@skola.example" from:"billing@host.example"}`},
+			`{from:"jelena@skola.example" from:"billing@host.example"}`},
 		{`address IN (SELECT address FROM mail GROUP BY 1 HAVING count(*) > 200)`, deals},
 		{`address IN (SELECT upper(address) FROM mail GROUP BY 1 HAVING count(*) > 200)`, deals},
 		{`domain IN (SELECT domain FROM mail GROUP BY 1 HAVING count(*) > 200)`, `from:"shop.example"`},

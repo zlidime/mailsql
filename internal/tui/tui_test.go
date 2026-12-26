@@ -162,10 +162,10 @@ func TestMarkGroup(t *testing.T) {
 	a := open(t)
 	a.query(bySender)
 	a.press("end", "space")
-	a.shows("2 mails marked.", "* Елена")
+	a.shows("2 mails marked.", "* Јелена")
 	a.press("enter", "space")
 	a.press("esc")
-	a.shows("1 mail marked.", "- Елена")
+	a.shows("1 mail marked.", "- Јелена")
 }
 
 func TestLettersInEditor(t *testing.T) {
@@ -305,11 +305,11 @@ func TestApproximate(t *testing.T) {
 		t.Error("did not read the group")
 	}
 	a.press("esc", "end", "d")
-	a.shows("Move 25 mails to Trash?", "Елена")
+	a.shows("Move 25 mails to Trash?", "Јелена")
 	a.press("y")
 	a.shows("Moved 25 mails")
 	for _, x := range a.box.Messages {
-		if slices.Contains(x.Labels, "TRASH") != strings.Contains(x.From, "elena@") {
+		if slices.Contains(x.Labels, "TRASH") != strings.Contains(x.From, "jelena@") {
 			t.Fatalf("%s: %v", x.From, x.Labels)
 		}
 	}
@@ -322,7 +322,7 @@ func TestMarkAll(t *testing.T) {
 	if len(a.marked) != 0 {
 		t.Fatal("marked every mail of every sender")
 	}
-	a.press("end", "enter") // 2 mails from Elena
+	a.press("end", "enter") // 2 mails from Jelena
 	a.shows("A all")
 	a.press("a")
 	a.shows("2 mails marked.")
@@ -338,7 +338,7 @@ func TestMarkAll(t *testing.T) {
 	a.press("y")
 	a.shows("Moved 2 mails to Trash.")
 	for _, x := range a.box.Messages {
-		gone := strings.Contains(x.From, "elena@") && slices.Contains(x.Labels, "UNREAD")
+		gone := strings.Contains(x.From, "jelena@") && slices.Contains(x.Labels, "UNREAD")
 		if slices.Contains(x.Labels, "TRASH") != gone {
 			t.Errorf("%s: %v", x.From, x.Labels)
 		}
