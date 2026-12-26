@@ -91,7 +91,7 @@ func Explain(w io.Writer, p *engine.Plan, c engine.Cost) {
 	}
 }
 
-// Inbox says how full the inbox is: "Inbox: 7218 mails, ~512 MB". The ~ marks a
+// Inbox says how full the inbox is: "Inbox: 1240 mails, ~96 MB". The ~ marks a
 // size estimated from the mails whose size is known. With too few of those for
 // an estimate, there is no size.
 func Inbox(in engine.Inbox) string {

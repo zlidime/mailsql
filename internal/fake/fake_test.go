@@ -10,14 +10,14 @@ import (
 func TestSearch(t *testing.T) {
 	at := time.Unix(1000, 0)
 	b := &Mailbox{Messages: []Message{
-		{ID: "a", From: "Vlada <vlada@firma.rs>", To: "me@x.com", Subject: "Hello there", Body: "the invoice, please", Date: at.Add(3 * time.Second), Labels: []string{"UNREAD"}},
+		{ID: "a", From: "Vlada <vlada@firma.example>", To: "me@x.com", Subject: "Hello there", Body: "the invoice, please", Date: at.Add(3 * time.Second), Labels: []string{"UNREAD"}},
 		{ID: "b", From: "Ana <ana@x.com>", Cc: "me@x.com", Body: "einvoice2024", Date: at, Attachment: true},
 		{ID: "s", Body: "invoice", Date: at, Labels: []string{"SPAM"}},
 		{ID: "t", Body: "invoice", Date: at, Labels: []string{"TRASH"}},
 	}}
 	for search, want := range map[string]string{
 		"": "a b", "invoice": "a", "INVOICE": "a", "nvoic": "", "einvoice2024": "b",
-		"from:vlada": "a", "from:vlad": "", `from:"@firma.rs"`: "a", "subject:invoice": "",
+		"from:vlada": "a", "from:vlad": "", `from:"@firma.example"`: "a", "subject:invoice": "",
 		`"hello there"`: "a", `"there hello"`: "", "to:me": "a", "cc:me": "b", "vlada": "a",
 		"is:unread": "a", "-is:unread": "b", "has:attachment": "b",
 		"after:1000": "a", "before:1000": "", "before:1001": "b",
