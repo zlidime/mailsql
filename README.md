@@ -34,6 +34,33 @@ mailsql "SELECT date, sender, subject FROM mail WHERE subject LIKE '%invoice%'"
 
 This is a young project, tried on one real mailbox so far.
 
+## Why not just use Gmail?
+
+Gmail finds mails. mailsql also counts them and adds them up, so it can tell you which senders
+are worth cleaning up.
+
+| What you want | Better with |
+|---|---|
+| Find one mail, read it, open an attachment | Gmail |
+| Delete everything from a sender you already know | Gmail |
+| List the big mails (`larger:5M`) | Gmail |
+| See **which** senders fill the mailbox, and by how much | mailsql |
+| Find senders whose mails you never open | mailsql |
+| Delete from every sender with more than 200 old mails | mailsql |
+
+For example, senders with more than 20 mails in the last year, all of them unread:
+
+```sql
+SELECT address, count(*) AS mails
+FROM mail WHERE date >= date('now', '-1 year')
+GROUP BY address
+HAVING count(*) > 20 AND sum(unread) = count(*)
+ORDER BY 2 DESC
+```
+
+Gmail also needs no setup, works on a phone, and has no
+[limit of about 300 mails a minute](#speed).
+
 ## Full-screen interface
 
 | Key | What it does |
