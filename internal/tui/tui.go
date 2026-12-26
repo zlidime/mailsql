@@ -207,8 +207,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case m.reader != nil:
 		m.readerKey(k)
 		return nil
-	case k == "tab" && m.editing && offer != nil:
-		m.fill(offer)
+	case offer != nil && m.offerKey(offer, k):
 		return nil
 	case k == "tab" || k == "shift+tab":
 		m.edit(!m.editing)

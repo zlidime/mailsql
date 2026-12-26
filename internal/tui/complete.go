@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"mailsql/internal/engine"
 )
@@ -13,8 +14,8 @@ import (
 // completion offers the column names that start with the word just typed.
 type completion struct {
 	names  []string
-	chosen int // what Tab has put in the editor, or -1
-	length int // characters before the cursor that the next Tab replaces
+	chosen int
+	length int // of the word
 }
 
 // complete looks at the word before the cursor. It returns nil if there is
@@ -40,20 +41,55 @@ func (m *model) complete() *completion {
 	if len(names) == 0 {
 		return nil
 	}
-	return &completion{names: names, chosen: -1, length: end - start}
+	return &completion{names: names, length: end - start}
 }
 
-// fill replaces the word before the cursor with the next name.
-func (m *model) fill(c *completion) {
-	for range c.length {
-		m.editor, _ = m.editor.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+// offerKey handles a key while the list is open. It reports false for keys that
+// the list does not use; those close it.
+func (m *model) offerKey(c *completion, k string) bool {
+	switch k {
+	case "up":
+		c.chosen = (c.chosen + len(c.names) - 1) % len(c.names)
+		m.offer = c
+	case "down":
+		c.chosen = (c.chosen + 1) % len(c.names)
+		m.offer = c
+	case "enter", "tab":
+		for range c.length {
+			m.editor, _ = m.editor.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		}
+		m.editor.InsertString(c.names[c.chosen])
+	case "esc":
+	default:
+		return false
 	}
-	c.chosen = (c.chosen + 1) % len(c.names)
-	name := c.names[c.chosen]
-	m.editor.InsertString(name)
-	c.length = len(name)
-	if len(c.names) > 1 {
-		m.offer = c // Tab again takes the next one
+	return true
+}
+
+// drawOffer puts the list over the screen, below the word at the cursor.
+func (m *model) drawOffer(screen []string, cursor *tea.Cursor) {
+	width := 0
+	for _, n := range m.offer.names {
+		width = max(width, len(n))
+	}
+	rule := strings.Repeat("─", width+2)
+	list := []string{accent.Render("╭" + rule + "╮")}
+	for i, n := range m.offer.names {
+		n = " " + m.fit(n, width) + " "
+		if i == m.offer.chosen {
+			n = reverse.Render(n)
+		}
+		list = append(list, accent.Render("│")+n+accent.Render("│"))
+	}
+	list = append(list, accent.Render("╰"+rule+"╯"))
+	width += 4
+	x := max(0, min(cursor.X-m.offer.length-2, m.width-width)) // names line up with the word
+	for i, l := range list {
+		if y := cursor.Y + 1 + i; y < len(screen) {
+			right := ansi.TruncateLeft(screen[y], x+width, "")
+			gap := max(0, m.width-x-width-ansi.StringWidth(right)) // half of a wide character
+			screen[y] = m.fit(ansi.Truncate(screen[y], x, ""), x) + l + strings.Repeat(" ", gap) + right
+		}
 	}
 }
 

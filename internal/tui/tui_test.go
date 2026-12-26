@@ -424,20 +424,44 @@ func TestComplete(t *testing.T) {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	}
-	typed("SELECT su")
-	a.shows("Tab: subject", "Tab complete")
-	a.press("tab")
+	typed("SELECT s")
+	a.shows("│ sender  │", "│ subject │", "│ size    │", "Enter or Tab take it")
+	lines := strings.Split(a.screen(), "\n")
+	if !strings.HasPrefix(lines[1], "│ SELECT s") || !strings.HasPrefix(ansi.Cut(lines[3], 7, 40), "│ sender  │") {
+		t.Errorf("the list is not below the word:\n%s", a.screen())
+	}
+	a.press("down", "enter")
 	is("SELECT subject")
-
-	// Tab again takes the next one, and any other key keeps it.
+	if a.offer != nil {
+		t.Error("the list stays open")
+	}
 	typed("SELECT date,\n lower(m.S")
-	a.shows("Tab: sender  subject  size")
-	a.press("tab", "tab")
-	is("SELECT date,\n lower(m.subject")
-	a.press("tab", "tab")
-	is("SELECT date,\n lower(m.sender")
-	a.send(tea.KeyPressMsg{Code: ')', Text: ")"})
-	is("SELECT date,\n lower(m.sender)")
+	a.press("up", "tab") // from the first to the last
+	is("SELECT date,\n lower(m.size")
+
+	// Typing on narrows the list. Esc closes it, and Enter is then a new line.
+	typed("SELECT su")
+	if len(a.offer.names) != 1 {
+		t.Errorf("offers %v", a.offer.names)
+	}
+	a.press("esc")
+	if !a.editing || strings.Contains(a.screen(), "│ subject │") {
+		t.Error("Esc does not just close the list")
+	}
+	a.press("enter")
+	is("SELECT su\n")
+
+	// It covers wide characters and fits at every edge.
+	a.query(`SELECT '日本語日本語日本語日本語日本語' FROM mail`)
+	a.press("tab")
+	for w := minWidth; w < 60; w++ {
+		a.send(tea.WindowSizeMsg{Width: w, Height: minHeight})
+		a.editor.SetValue("x\n" + strings.Repeat("y ", (w-8)/2))
+		if a.press("s"); a.offer == nil {
+			t.Fatal("no list")
+		}
+	}
+	a.send(tea.WindowSizeMsg{Width: 100, Height: 30})
 
 	// In the middle of a line.
 	typed("SELECT  FROM mail -- č")
@@ -471,7 +495,7 @@ func TestComplete(t *testing.T) {
 	}
 	a.press("tab")
 	typed("SELECT su")
-	a.press("esc")
+	a.press("esc", "esc")
 	if a.editing || a.offer != nil {
 		t.Error("Esc does not leave the editor")
 	}

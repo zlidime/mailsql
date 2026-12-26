@@ -84,8 +84,8 @@ address, and a mail on the very second of a date can be off. `--exact` reads eve
 instead. In the full-screen interface, mails are always read and checked before they are
 listed or moved to Trash. `DELETE` never uses this.
 
-While you type a column name in the full-screen interface, the names that match are shown at
-the bottom. Tab fills in the first one, and pressing it again takes the next.
+While you type a column name in the full-screen interface, a list of the names that match opens
+below it. Choose with ↑ and ↓, and take one with Enter or Tab. Esc closes the list.
 
 The bottom right corner of the full-screen interface shows how many mails are in the inbox and
 their size. Archived mail does not count. Gmail does not tell the size, so mailsql adds up the
