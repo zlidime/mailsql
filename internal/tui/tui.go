@@ -12,8 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"mailsql/internal/engine"
-	"mailsql/internal/text"
+	"github.com/zlidime/mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/text"
 )
 
 // Queries to start with. Reading a whole Gmail mailbox can take hours, so the

@@ -13,11 +13,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"mailsql/internal/engine"
-	"mailsql/internal/fake"
-	"mailsql/internal/gmail"
-	"mailsql/internal/text"
-	"mailsql/internal/tui"
+	"github.com/zlidime/mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/fake"
+	"github.com/zlidime/mailsql/internal/gmail"
+	"github.com/zlidime/mailsql/internal/text"
+	"github.com/zlidime/mailsql/internal/tui"
 )
 
 const usage = `Usage: mailsql [flags] ["SQL"]

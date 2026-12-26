@@ -19,7 +19,7 @@ import (
 
 	api "google.golang.org/api/gmail/v1"
 
-	"mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/engine"
 )
 
 // account is a stand-in for a Gmail account with a change log.

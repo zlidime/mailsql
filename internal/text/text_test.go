@@ -3,7 +3,7 @@ package text
 import (
 	"testing"
 
-	"mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/engine"
 )
 
 func TestCell(t *testing.T) {

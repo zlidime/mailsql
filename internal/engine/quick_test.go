@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"mailsql/internal/engine"
-	"mailsql/internal/fake"
+	"github.com/zlidime/mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/fake"
 )
 
 // big is a mailbox with a few large senders and many small ones.

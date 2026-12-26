@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mailsql/internal/text"
+	"github.com/zlidime/mailsql/internal/text"
 )
 
 const minWidth, minHeight = 40, 16

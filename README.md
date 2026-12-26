@@ -1,25 +1,67 @@
 # mailsql
 
-Query and clean up Gmail with SQL, from the command line or a full-screen interface.
+Query and clean up Gmail with SQL, in the terminal.
 
-```sh
-go build ./cmd/mailsql
-./mailsql --demo                      # full-screen, with a made-up mailbox
-./mailsql --demo "SELECT address, count(*) FROM mail GROUP BY address ORDER BY 2 DESC"
+![Counting unread mail by sender, then moving one sender's mails to Trash](docs/demo.gif)
+
+```sql
+SELECT address, count(*) FROM mail WHERE unread GROUP BY address ORDER BY 2 DESC;
+
+DELETE FROM mail WHERE domain = 'shop.example' AND date < '2024-01-01';
 ```
 
-Without `--demo` it uses your Gmail.
+- **Live:** it turns SQL into Gmail searches, and SQLite does the grouping and sorting.
+- **Careful:** `DELETE` shows what matches, asks first, and only moves mail to Trash.
+- **Never sends mail:** it refuses every request to Gmail except reading and moving to Trash.
+
+## Try it
+
+You need [Go](https://go.dev/dl/). The demo uses a made-up mailbox and needs no Google account.
+
+```sh
+go install github.com/zlidime/mailsql/cmd/mailsql@latest
+mailsql --demo
+```
+
+If the shell does not find `mailsql`, add `$(go env GOPATH)/bin` to your `PATH`.
+
+For your own mail, [set up Gmail](#set-up-gmail) first. That takes some clicking in Google
+Cloud. Then run `mailsql` for the full-screen interface, or give it a query:
+
+```sh
+mailsql "SELECT date, sender, subject FROM mail WHERE subject LIKE '%invoice%'"
+```
+
+This is a young project, tried on one real mailbox so far.
+
+## Full-screen interface
+
+| Key | What it does |
+|---|---|
+| F5 | run the query |
+| Enter | open a group to see its mails, or a mail to read it |
+| Space, A | mark one row, or all mails in a list of mails |
+| D | move the marked mails to Trash, after asking |
+| Esc | go back, or cancel a running query |
+| Tab | switch between the SQL and the result |
+| Q | quit, from the result |
+
+While you type a column name in the full-screen interface, a list of the names that match opens
+below it. Choose with ↑ and ↓, and take one with Enter or Tab. Esc closes the list.
+
+The bottom right corner of the full-screen interface shows how many mails are in the inbox and
+their size. Archived mail does not count. Gmail does not tell the size, so mailsql adds up the
+mails it has read before. If it has not read all of them, it estimates the rest and shows `~`.
+With fewer than 100 known sizes, or with `--no-cache`, it shows only the number of mails.
 
 ## Deleting
 
 ```sh
-./mailsql "DELETE FROM mail WHERE domain = 'shop.example' AND date < '2024-01-01'"
+mailsql "DELETE FROM mail WHERE domain = 'shop.example' AND date < '2024-01-01'"
 ```
 
 `DELETE` moves mail to Trash, where Gmail keeps it for 30 days. It never deletes for good.
 It first shows how many mails match and the newest five, and moves them only if you type `y`.
-In the full-screen interface, mark mails or groups with Space and press D. In a list of
-mails, A marks all of them.
 
 - It refuses to move more than 500 mails at once. Change that with `--max-delete`.
 - It needs a `WHERE`, and it refuses if `--max-scan` cut the search short.
@@ -27,15 +69,6 @@ mails, A marks all of them.
   Gmail could miss a mail there, and the wrong mails would then be picked. `--strict` reads
   more mail, so it is slower.
 - To get mails back, open Trash in Gmail, select them and move them to the inbox.
-
-## Columns
-
-`id, thread_id, sender, address, domain, recipient, subject, date, labels, size, unread,
-has_attachment, body`
-
-`sender` includes the name: `Ana <ana@mail.example>`. `address` is `ana@mail.example` and
-`domain` is `mail.example`, so group by those to count a sender that uses several names, or
-a company that uses several addresses. A subdomain is a domain of its own.
 
 ## Set up Gmail
 
@@ -52,7 +85,7 @@ You need your own Google Cloud project. It is free.
 5. Under Clients, create a client of type "Desktop app" and download its JSON file.
 6. Save that file as `~/.config/mailsql/credentials.json` (on macOS
    `~/Library/Application Support/mailsql/credentials.json`).
-7. Run `./mailsql "EXPLAIN SELECT * FROM mail WHERE unread"`. It opens your browser to
+7. Run `mailsql "EXPLAIN SELECT * FROM mail WHERE unread"`. It opens your browser to
    sign in. Use the address from step 4. Google warns that it has not verified the app. It
    is your own app, so continue (this may be under Advanced).
 
@@ -62,6 +95,21 @@ refuses any request to Gmail other than reading and moving to Trash. The sign-in
 `token.json` next to the credentials, and only you can read either file. To use another
 account, delete `token.json`. To withdraw access, go to
 <https://myaccount.google.com/connections>.
+
+## Columns
+
+`id, thread_id, sender, address, domain, recipient, subject, date, labels, size, unread,
+has_attachment, body`
+
+`sender` includes the name: `Ana <ana@mail.example>`. `address` is `ana@mail.example` and
+`domain` is `mail.example`, so group by those to count a sender that uses several names, or
+a company that uses several addresses. A subdomain is a domain of its own.
+
+## Searching text
+
+Gmail finds whole words. `body LIKE '%invoice%'` can miss a mail that only says
+`einvoice2024`. mailsql warns when that can happen. `--strict` avoids it by reading more
+mail and checking the text itself.
 
 ## Speed
 
@@ -84,14 +132,6 @@ address, and a mail on the very second of a date can be off. `--exact` reads eve
 instead. In the full-screen interface, mails are always read and checked before they are
 listed or moved to Trash. `DELETE` never uses this.
 
-While you type a column name in the full-screen interface, a list of the names that match opens
-below it. Choose with ↑ and ↓, and take one with Enter or Tab. Esc closes the list.
-
-The bottom right corner of the full-screen interface shows how many mails are in the inbox and
-their size. Archived mail does not count. Gmail does not tell the size, so mailsql adds up the
-mails it has read before. If it has not read all of them, it estimates the rest and shows `~`.
-With fewer than 100 known sizes, or with `--no-cache`, it shows only the number of mails.
-
 ## Cache
 
 mailsql remembers the mails it has read, so that running a query again is quick. It keeps
@@ -103,8 +143,12 @@ The search itself always runs at Gmail, and labels and unread marks are brought 
 before each query. If you stop a long query, the next run goes on from there. You can
 delete the files at any time. `--no-cache` neither uses nor writes them.
 
-## Searching text
+## How it was built
 
-Gmail finds whole words. `body LIKE '%invoice%'` can miss a mail that only says
-`einvoice2024`. mailsql warns when that can happen. `--strict` avoids it by reading more
-mail and checking the text itself.
+AI coding agents wrote the code, and reviewed each other's work. A person set the rules and
+tried it on real mail. [CLAUDE.md](CLAUDE.md) has the design and the rules,
+[AGENTS.md](AGENTS.md) the notes the agents leave for each other.
+
+## License
+
+[MIT](LICENSE)

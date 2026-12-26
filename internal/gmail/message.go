@@ -13,7 +13,7 @@ import (
 	"golang.org/x/net/html/charset"
 	api "google.golang.org/api/gmail/v1"
 
-	"mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/engine"
 )
 
 // convert leaves the labels as IDs.

@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mailsql/internal/engine"
-	"mailsql/internal/fake"
-	"mailsql/internal/text"
+	"github.com/zlidime/mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/fake"
+	"github.com/zlidime/mailsql/internal/text"
 )
 
 type app struct {

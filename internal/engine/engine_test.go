@@ -10,8 +10,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"mailsql/internal/engine"
-	"mailsql/internal/fake"
+	"github.com/zlidime/mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/fake"
 )
 
 var belgrade = func() *time.Location {

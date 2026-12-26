@@ -19,7 +19,7 @@ import (
 	"google.golang.org/api/googleapi"
 	_ "modernc.org/sqlite"
 
-	"mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/engine"
 )
 
 // cache remembers mails on disk, without their bodies, because Gmail allows

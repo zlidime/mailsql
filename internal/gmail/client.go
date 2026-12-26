@@ -23,7 +23,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
-	"mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/engine"
 )
 
 const (

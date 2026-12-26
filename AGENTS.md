@@ -54,6 +54,7 @@ network nor credentials.
 | `internal/fake/` | fake mailbox that searches by whole words, and the demo data |
 | `internal/text/` | output shared by the CLI and the TUI |
 | `internal/tui/` | `tui.go` handles keys and tasks, `view.go` draws, `complete.go` offers column names |
+| `docs/demo.gif` | recording of `--demo` for the README; never record real mail |
 
 ## Things that are easy to get wrong
 

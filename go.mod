@@ -1,4 +1,4 @@
-module mailsql
+module github.com/zlidime/mailsql
 
 go 1.27.1
 

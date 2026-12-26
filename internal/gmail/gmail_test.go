@@ -23,7 +23,7 @@ import (
 	api "google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 
-	"mailsql/internal/engine"
+	"github.com/zlidime/mailsql/internal/engine"
 )
 
 var bg = context.Background()
