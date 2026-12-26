@@ -241,6 +241,19 @@ func (p *searchParser) term() (matcher, error) {
 		}
 		return func(m *Message) bool { return m.Date.Before(at) }, nil
 	}
+	if op == "larger" || op == "smaller" {
+		n, err := strconv.ParseInt(val, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		// A little off, as Gmail's own measure may be, so that tests notice a
+		// search without room for that.
+		size := func(m *Message) int64 { return m.Size + m.Size/20*(1-2*(m.Size%2)) }
+		if op == "larger" {
+			return func(m *Message) bool { return size(m) > n }, nil
+		}
+		return func(m *Message) bool { return size(m) < n }, nil
+	}
 	want := words(val)
 	if len(want) == 0 {
 		return nil, fmt.Errorf("no words in %q", val)

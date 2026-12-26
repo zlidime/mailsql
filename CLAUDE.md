@@ -91,6 +91,7 @@ do not send it to Gmail.
 | `subject LIKE '%x%'` | `subject:x` |
 | `body LIKE '%x%'` | `x` (also matches other fields) |
 | `date >= / <` | `after:` / `before:` in epoch seconds, widened by 1 second |
+| `size >` / `<` | `larger:` / `smaller:` in bytes, with room of 10% and 1,000 bytes |
 | `unread` | `is:unread` |
 | `has_attachment` | `has:attachment` |
 | `a AND b` | send whichever sides translate |
@@ -101,6 +102,9 @@ Known exception: Gmail matches words, not substrings. `'%invoice%'` can miss
 `einvoice2024`, and `'%nvoic%'` finds nothing. So text `LIKE` breaks the main rule.
 - Default: translate it and show a warning.
 - `--strict`: do not send text conditions to Gmail. Scan on the exact ones instead.
+
+`size`: Google does not say that `larger:` measures a mail as `sizeEstimate` does. Hence the
+room, which was enough on one real account, and `--strict` does not send it. A subquery of a `DELETE` treats it like text.
 
 Also:
 - Quote multi-word and special-character values, so a pattern cannot inject Gmail operators.

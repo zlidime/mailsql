@@ -91,10 +91,16 @@ func (t *translator) condition(e ast.Expr, neg bool) *search {
 	case *ast.BinaryExpr:
 		return t.compare(e)
 	case *ast.BetweenExpr:
-		if e.Not || t.column(e.X) != "date" {
+		if e.Not {
 			return nil
 		}
-		return and(t.date(ast.OpGe, e.Lo), t.date(ast.OpLe, e.Hi))
+		switch t.column(e.X) {
+		case "date":
+			return and(t.date(ast.OpGe, e.Lo), t.date(ast.OpLe, e.Hi))
+		case "size":
+			return and(t.size(ast.OpGe, e.Lo), t.size(ast.OpLe, e.Hi))
+		}
+		return nil
 	case *ast.InExpr:
 		if e.Not || len(e.List) == 0 {
 			return nil
@@ -170,8 +176,11 @@ func (t *translator) compare(e *ast.BinaryExpr) *search {
 	if op == ast.OpEq {
 		return t.equals(col, y)
 	}
-	if col == "date" {
+	switch col {
+	case "date":
 		return t.date(op, y)
+	case "size":
+		return t.size(op, y)
 	}
 	return nil
 }
@@ -179,6 +188,9 @@ func (t *translator) compare(e *ast.BinaryExpr) *search {
 func (t *translator) equals(col string, e ast.Expr) *search {
 	if col == "date" {
 		return and(t.date(ast.OpGe, e), t.date(ast.OpLe, e))
+	}
+	if col == "size" {
+		return and(t.size(ast.OpGe, e), t.size(ast.OpLe, e))
 	}
 	v, _ := t.constant(e)
 	s, ok := v.(string)
@@ -341,6 +353,34 @@ func (t *translator) date(op ast.Operator, e ast.Expr) *search {
 	case ast.OpLe:
 		// The column holds whole seconds, so all of the last one counts.
 		return term(fmt.Sprintf("before:%d", at.Unix()+1+slack))
+	}
+	return nil
+}
+
+// size translates a comparison with the size column. Google does not say that
+// its search measures a mail the way sizeEstimate does, so the bounds leave room.
+func (t *translator) size(op ast.Operator, e ast.Expr) *search {
+	if t.strict {
+		return nil
+	}
+	var n float64
+	switch v, _ := t.constant(e); v := v.(type) {
+	case int64:
+		n = float64(v)
+	case float64:
+		n = v
+	}
+	if !(n > 0 && n < 1e12) {
+		return nil
+	}
+	slack := n/10 + 1000
+	switch op {
+	case ast.OpGe, ast.OpGt:
+		if low := int64(n - slack); low > 0 {
+			return term(fmt.Sprintf("larger:%d", low))
+		}
+	case ast.OpLe, ast.OpLt:
+		return term(fmt.Sprintf("smaller:%d", int64(n+slack)+1))
 	}
 	return nil
 }

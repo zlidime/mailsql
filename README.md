@@ -141,9 +141,18 @@ Gmail limits how much one user can read: about 300 mails a minute, or 100 a minu
 query uses `body` (`SELECT *` does). The first minute's worth comes at once. So:
 
 - Put `EXPLAIN` in front of a query to see what it costs. That itself is quick.
-- Narrow the query with `sender`, `address`, `domain`, `subject`, `date`, `unread` or
+- Narrow the query with `sender`, `address`, `domain`, `subject`, `date`, `size`, `unread` or
   `has_attachment`. Those go into the Gmail search.
 - A query stops at 10,000 mails per search. Change that with `--max-scan`.
+
+To find out what fills the mailbox, ask for the big mails only. mailsql then does not have to
+read the small ones:
+
+```sql
+SELECT address, count(*) AS mails, round(sum(size)/1e6, 1) AS mb
+FROM mail WHERE size > 1000000
+GROUP BY address ORDER BY sum(size) DESC
+```
 
 A query that needs only `address` or `domain`, such as a count by sender, is much faster.
 mailsql reads a few mails of each sender and lets Gmail find the others. It does this when reading

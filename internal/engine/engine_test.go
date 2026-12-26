@@ -50,6 +50,23 @@ func TestTranslate(t *testing.T) {
 		// text
 		{`sender LIKE '%Vlada%'`, `from:Vlada`},
 		{`subject LIKE '%x%'`, `subject:x`},
+		// size, with room because Gmail may measure it differently
+		{`size > 1000000`, `larger:899000`},
+		{`1e6 <= size`, `larger:899000`},
+		{`size > 5 * 1024 * 1024`, `larger:4717592`},
+		{`size < 1000000`, `smaller:1101001`},
+		{`size BETWEEN 1000000 AND 2000000`, `larger:899000 smaller:2201001`},
+		{`size = 1000000`, `larger:899000 smaller:1101001`},
+		{`size > 1000000 AND has_attachment`, `larger:899000 has:attachment`},
+		{`size > 1000000 OR unread`, `{larger:899000 is:unread}`},
+		{`size > 100`, ``},
+		{`size > '1000000'`, ``},
+		{`size > -5 OR size < 0`, ``},
+		{`size <> 1000000`, ``},
+		{`NOT size > 1000000`, ``},
+		{`size NOT BETWEEN 1000000 AND 2000000`, ``},
+		{`size > date`, ``},
+		// more text
 		{`body LIKE '%invoice%'`, `invoice`},
 		{`recipient LIKE '%x%'`, `{to:x cc:x bcc:x}`},
 		{`recipient LIKE '%a@x.com, b%'`, `{to:"a@x.com" cc:"a@x.com" bcc:"a@x.com"} {to:b cc:b bcc:b}`},
@@ -131,8 +148,8 @@ func TestTranslate(t *testing.T) {
 func TestStrict(t *testing.T) {
 	e := newEngine(nil)
 	e.Strict = true
-	s := plan(t, e, `SELECT id FROM mail WHERE unread AND sender = 'a' AND body LIKE '%x%'`).Scans[0]
-	if s.Search != "is:unread" || len(s.Words) != 0 || len(s.Local) != 2 {
+	s := plan(t, e, `SELECT id FROM mail WHERE unread AND sender = 'a' AND body LIKE '%x%' AND size > 1000000`).Scans[0]
+	if s.Search != "is:unread" || len(s.Words) != 0 || len(s.Local) != 3 {
 		t.Errorf("got %+v", s)
 	}
 }
@@ -227,6 +244,15 @@ func TestNothingMissed(t *testing.T) {
 			wheres = append(wheres, fmt.Sprintf("date %s '%s'", op, d))
 		}
 		wheres = append(wheres, fmt.Sprintf("date BETWEEN '%s' AND '2024-03-31 02:30:00'", d))
+	}
+	for _, n := range []int{2500, 10000, 31000, 500_000, 1_000_000, 2_000_000} {
+		for _, op := range []string{"<", "<=", ">", ">=", "=", "<>"} {
+			wheres = append(wheres, fmt.Sprintf("size %s %d", op, n), fmt.Sprintf("NOT size %s %d", op, n))
+		}
+		wheres = append(wheres, fmt.Sprintf("size BETWEEN %d AND 1200000", n))
+	}
+	for _, m := range fake.Demo().Messages[:40] {
+		wheres = append(wheres, fmt.Sprintf("size = %d", m.Size))
 	}
 	conds := []string{"unread", "NOT has_attachment", "unread = 0", "size > 10000", "date < '2024-01-01'",
 		"sender = 'Daily Deals <deals@shop.example>'", "address = 'NEWS@techweekly.example'",
@@ -534,6 +560,7 @@ func TestDeleteWithTextInSubquery(t *testing.T) {
 		`body LIKE '%invoice%'`,
 		`subject = 'invoice'`,
 		`body = 'see invoice'`,
+		`size > 1000000`,
 		`domain = 'x.com'`,
 		`address IN ('ana@x.com', 'bo@x.com')`,
 		`address IN (SELECT address FROM mail WHERE unread)`,

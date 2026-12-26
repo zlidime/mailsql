@@ -127,6 +127,8 @@ Checked on a real Gmail account:
 - `recipient LIKE`: 208 mails with and without `--strict`. Every mail in that period matched.
 - `body LIKE` for a whole word: 36 mails with and without `--strict`. Gmail returned one more,
   which SQLite dropped.
+- `size > 1000000` over the whole mailbox: the user reports the same numbers with and without
+  `--strict`. `size <` has not been compared.
 - `has_attachment`: 6 mails. The user looked in Gmail and says they have attachments.
 - `sender IN (SELECT ...)` with 10 senders.
 - `domain =`: same count as grouping by `domain`.

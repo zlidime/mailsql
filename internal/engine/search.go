@@ -68,7 +68,7 @@ func (s *search) String() string {
 }
 
 // firstText returns the first text term in s (anything other than exact flags
-// and dates), or "".
+// and dates), or "". A size counts as text: Gmail may measure it differently.
 func (s *search) firstText() string {
 	if s == nil || s == nothing {
 		return ""
