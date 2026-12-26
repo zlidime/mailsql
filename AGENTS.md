@@ -55,6 +55,7 @@ network nor credentials.
 | `internal/text/` | output shared by the CLI and the TUI |
 | `internal/tui/` | `tui.go` handles keys and tasks, `view.go` draws, `complete.go` offers column names |
 | `docs/demo.gif` | recording of `--demo` for the README; never record real mail |
+| `docs/setup/` | screenshots for the README; no addresses, browser tabs or client IDs in them |
 
 ## Things that are easy to get wrong
 

@@ -137,7 +137,10 @@ Also:
   the repo. Add them to `.gitignore`.
 - In "Testing" status refresh tokens expire after 7 days, and only listed test users can
   sign in. Google may not allow "In production" without more on the Branding page (seen in
-  December 2026), so the README describes "Testing" first.
+  December 2026), so the README describes "Testing".
+- Google's user type "Personal" has neither test users nor the 7 days (seen in its docs in
+  December 2026). They do not say whether it allows Gmail scopes. Try it before the README
+  recommends it. A project cannot change to or from that type.
 
 ## Performance
 
