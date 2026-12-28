@@ -263,6 +263,78 @@ func TestCacheKeepsNoBodies(t *testing.T) {
 	}
 }
 
+func onDisk(t *testing.T, dir, text string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "me@x.com.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Count(data, []byte(text))
+}
+
+// A mailsql that is running must go on working when another clears the cache.
+func TestClearCacheWhileRunning(t *testing.T) {
+	a, dir := newAccount(30), t.TempDir()
+	c := program(t, a, dir)
+	query(t, a, c)
+	for _, change := range []func(){func() {}, func() { a.change("m01", nil, []string{"UNREAD"}) }} {
+		if err := ClearCache(dir); err != nil {
+			t.Fatal(err)
+		}
+		if n := onDisk(t, dir, "Subject"); n != 0 {
+			t.Errorf("%d subjects left on disk", n)
+		}
+		change()
+		expect(t, "cleared", query(t, a, c), 30)
+		expect(t, "after clearing", query(t, a, c), 0)
+	}
+	// Cleared between listing and reading.
+	ids, _, err := c.List(bg, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Fetch(bg, ids[:1], false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearCache(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Fetch(bg, ids, false); err != nil || len(got) != 30 {
+		t.Errorf("got %d mails, %v", len(got), err)
+	}
+	expect(t, "cleared before reading", query(t, a, c), 0)
+	if err := ClearCache(filepath.Join(dir, "none")); err != nil {
+		t.Error(err)
+	}
+}
+
+// Caches from before secure_delete still hold deleted mails. They are cleaned
+// once, without reading the other mails again.
+func TestOldCacheIsWiped(t *testing.T) {
+	a, dir := newAccount(90), t.TempDir()
+	c := program(t, a, dir)
+	if _, err := c.cache.db.Exec("PRAGMA secure_delete = off; PRAGMA application_id = 0"); err != nil {
+		t.Fatal(err)
+	}
+	query(t, a, c)
+	for i := range 45 {
+		a.delete(fmt.Sprintf("m%02d", 2*i))
+	}
+	query(t, a, c)
+	if n := onDisk(t, dir, "Subject"); n <= 45 {
+		t.Fatalf("%d subjects on disk, so there is nothing to wipe", n)
+	}
+	c = program(t, a, dir)
+	if n := onDisk(t, dir, "Subject"); n != 45 {
+		t.Errorf("%d subjects on disk, want 45", n)
+	}
+	expect(t, "wiped", query(t, a, c), 0)
+	var id int
+	if err := c.cache.db.QueryRow("PRAGMA application_id").Scan(&id); err != nil || id != 1 {
+		t.Errorf("application_id = %d, %v", id, err)
+	}
+}
+
 // What was read before a query stopped is not read again.
 func TestCacheAfterStop(t *testing.T) {
 	a := newAccount(100)

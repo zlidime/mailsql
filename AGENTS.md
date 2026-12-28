@@ -70,6 +70,9 @@ network nor credentials.
 - `recipient` holds To, Cc and Bcc, searched as `{to:x cc:x bcc:x}`.
 - Labels are IDs in the cache and names in results. They are sorted, so that
   `GROUP BY labels` works.
+- Never delete or replace a cache file that may be in use: SQLite then refuses all writes with
+  "readonly database". Empty it instead, as `ClearCache` does.
+- `application_id` in the cache file only says that `cache.wipe` has run. It is not `cacheVersion`.
 - If you change the cache table, raise `cacheVersion`. The old file is then rebuilt, and the
   user has to wait for all their mail to be read again, so avoid it.
 - The fake mailbox returns an error for any search syntax it does not know. Teach it new
@@ -77,6 +80,8 @@ network nor credentials.
 - `TestNothingMissed` and `TestInnerFirst` guard the main rule. Add cases there when you
   change the translation.
 - TUI tests check that every screen fits the window exactly.
+- `TestCacheAfterStop` fails now and then with "read 61 mails, want 60": a request of the stopped
+  query reaches the stand-in server late and is counted in the next one. Only the count is wrong.
 - `session.fetch` takes `body` per plan and tracks `hasBody` per message ID so metadata-only
   inner subqueries do not fetch bodies or overwrite already-fetched bodies. A mail can
   therefore be read twice. `Cost` counts both reads, and `Result.Cached` counts only mails
@@ -148,6 +153,7 @@ Not checked on a real account yet:
 - More than 500 mails in one go (`--max-delete`).
 - Approximate counts: how long they take, and how far they are off compared with `--exact`.
 - Label changes and an expired change log. Only tested against a stand-in server.
+- `--clear-cache`, and the one-time cleaning of a cache made before 2026-12-28.
 
 ## Next
 

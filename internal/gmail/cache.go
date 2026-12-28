@@ -17,7 +17,8 @@ import (
 
 	api "google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/zlidime/mailsql/internal/engine"
 )
@@ -47,7 +48,10 @@ func openCache(dir, account string) (*cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, url.PathEscape(strings.ToLower(account))+".db")
+	return openFile(filepath.Join(dir, url.PathEscape(strings.ToLower(account))+".db"))
+}
+
+func openFile(path string) (*cache, error) {
 	// SQLite would create it readable for others.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -58,7 +62,7 @@ func openCache(dir, account string) (*cache, error) {
 		return nil, err
 	}
 	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path),
-		RawQuery: "_txlock=immediate&_pragma=busy_timeout(10000)&_pragma=secure_delete(on)"}
+		RawQuery: "_txlock=immediate&_pragma=busy_timeout(10000)&_pragma=secure_delete(on)&_pragma=temp_store(memory)"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err
@@ -69,7 +73,58 @@ func openCache(dir, account string) (*cache, error) {
 		db.Close()
 		return nil, fmt.Errorf("mail cache %s: %w (delete the file, or use --no-cache)", path, err)
 	}
+	c.wipe()
 	return c, nil
+}
+
+// wipe removes, once per file, what mails deleted before secure_delete was
+// turned on left behind. application_id says that it was done. If it fails, such
+// as when another mailsql is busy with the file, the next start tries again.
+func (c *cache) wipe() {
+	var done int
+	if err := c.db.QueryRow("PRAGMA application_id").Scan(&done); err != nil || done != 0 {
+		return
+	}
+	if _, err := c.db.Exec("VACUUM"); err == nil {
+		c.db.Exec("PRAGMA application_id = 1")
+	}
+}
+
+// ClearCache empties the cache files of all accounts. It keeps the files, since
+// a running mailsql could no longer write to a deleted one. The point in the change
+// log can stay: it is as right for no mails as it was for many.
+func ClearCache(dir string) error {
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		path := filepath.Join(dir, f.Name())
+		if filepath.Ext(path) != ".db" {
+			continue
+		}
+		if err := clearFile(path); err != nil {
+			return fmt.Errorf("clearing %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+func clearFile(path string) error {
+	c, err := openFile(path)
+	var bad *sqlite.Error
+	if errors.As(err, &bad) && (bad.Code()&0xff == sqlite3.SQLITE_NOTADB || bad.Code()&0xff == sqlite3.SQLITE_CORRUPT) {
+		return os.Remove(path) // of no use to anyone
+	}
+	if err != nil {
+		return err
+	}
+	defer c.db.Close()
+	_, err = c.db.Exec("DELETE FROM mail; VACUUM")
+	return err
 }
 
 func (c *cache) create() error {

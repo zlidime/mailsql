@@ -45,7 +45,7 @@ type writer func([]byte) (int, error)
 
 func (w writer) Write(p []byte) (int, error) { return w(p) }
 
-func TestClearCache(t *testing.T) {
+func TestClearCacheOnlyOnItsOwn(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", base)
 	dir := filepath.Join(base, "mailsql")
@@ -53,17 +53,29 @@ func TestClearCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "demo@example.db")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("not a database, so clearing deletes it"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var out strings.Builder
-	if err := run(context.Background(), []string{"--clear-cache"}, strings.NewReader(""), &out, io.Discard); err != nil {
-		t.Fatal(err)
+	clear := func(args ...string) (string, error) {
+		var out strings.Builder
+		err := run(context.Background(), append([]string{"--clear-cache"}, args...), strings.NewReader(""), &out, io.Discard)
+		return out.String(), err
 	}
-	if !strings.Contains(out.String(), "Cleared mail cache.") {
-		t.Errorf("got %q", out.String())
+	for _, args := range [][]string{{"SELEC 1"}, {"SELECT 1"}, {"EXPLAIN SELECT 1 FROM mail"}, {"--demo"},
+		{"--demo", "SELECT 1"}, {"--no-cache"}} {
+		if out, err := clear(args...); err == nil || out != "" {
+			t.Errorf("%q: got %q, %v", args, out, err)
+		}
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("%q touched the cache: %v", args, err)
+		}
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Errorf("cache dir still exists: %v", err)
+	for range 2 { // the second time there is nothing to clear
+		if out, err := clear(); err != nil || out != "Cleared the mail cache.\n" {
+			t.Errorf("got %q, %v", out, err)
+		}
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Errorf("not cleared: %v", err)
+		}
 	}
 }

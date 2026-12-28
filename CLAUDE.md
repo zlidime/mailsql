@@ -183,7 +183,9 @@ SQLite, not DuckDB: the slow part is Gmail's quota, not the queries.
 - Mails are stored per batch of 20, so a cancelled query is not lost.
 - Two running programs: a write only counts if the cache is still at the point in the log
   the writer started from.
-- `--no-cache` turns it off.
+- `--no-cache` turns it off. `--clear-cache` empties it and is refused with SQL or other flags. It
+  does not delete the files, since a running mailsql could no longer write to them.
+- `secure_delete` is on. A file from before that is cleaned once when opened (`cache.wipe`).
 
 ## Structure
 
