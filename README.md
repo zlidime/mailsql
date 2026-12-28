@@ -201,7 +201,8 @@ keeps bodies, so queries that use `body` stay slow.
 
 The search itself always runs at Gmail, and labels and unread marks are brought up to date
 before each query. If you stop a long query, the next run goes on from there. You can
-delete the files at any time. `--no-cache` neither uses nor writes them.
+delete the files at any time, or run `mailsql --clear-cache`. `--no-cache` neither uses
+nor writes them.
 
 ## How it was built
 

@@ -55,6 +55,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	maxScan := fs.Int("max-scan", 10000, "most messages to read per reference to mail; 0 means no limit")
 	maxDelete := fs.Int("max-delete", 500, "most messages one DELETE may move to Trash")
 	noCache := fs.Bool("no-cache", false, "neither use nor keep senders, subjects and so on in a file")
+	clearCache := fs.Bool("clear-cache", false, "delete cached mail metadata from disk")
 	width := fs.Int("width", 40, "cut values to this many characters; 0 shows them whole")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -62,6 +63,19 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	if fs.NArg() > 1 {
 		fs.Usage()
 		return errors.New("expected at most one SQL statement, in quotes")
+	}
+	if *clearCache {
+		cacheDir, err := gmail.CacheDir()
+		if err != nil {
+			return err
+		}
+		if err := os.RemoveAll(cacheDir); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			fmt.Fprintln(out, "Cleared mail cache.")
+			return nil
+		}
 	}
 	e := &engine.Engine{Strict: *strict, Exact: *exact, MaxScan: *maxScan, MaxDelete: *maxDelete}
 	if *demo {

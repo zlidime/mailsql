@@ -252,6 +252,15 @@ func TestCacheKeepsNoBodies(t *testing.T) {
 	if st, _ := os.Stat(files[0]); st.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", st.Mode())
 	}
+	var secure int
+	if err := c.cache.db.QueryRow("PRAGMA secure_delete").Scan(&secure); err != nil || secure != 1 {
+		t.Errorf("secure_delete = %d, %v", secure, err)
+	}
+	a.delete("m00")
+	query(t, a, c)
+	if data, err := os.ReadFile(files[0]); err != nil || bytes.Contains(data, []byte("Subject m00")) {
+		t.Errorf("deleted subject still on disk: %v", err)
+	}
 }
 
 // What was read before a query stopped is not read again.

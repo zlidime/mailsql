@@ -58,7 +58,7 @@ func openCache(dir, account string) (*cache, error) {
 		return nil, err
 	}
 	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path),
-		RawQuery: "_txlock=immediate&_pragma=busy_timeout(10000)"}
+		RawQuery: "_txlock=immediate&_pragma=busy_timeout(10000)&_pragma=secure_delete(on)"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err

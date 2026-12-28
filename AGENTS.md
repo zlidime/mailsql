@@ -111,7 +111,7 @@ network nor credentials.
   TUI starts with `DemoSQL` for `--demo` and `StartSQL` for Gmail.
 - Without an answer on standard input, the CLI takes the question before a `DELETE` as No.
 
-## State on 2026-12-25
+## State on 2026-12-28
 
 All build steps of CLAUDE.md are done. `gofmt`, `go vet`, `go test ./...` and
 `go test -race` pass. The remote `origin` is on GitHub. Treat everything
